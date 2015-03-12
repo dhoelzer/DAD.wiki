@@ -6,4 +6,4 @@ More than anything else I decided to get this Wiki running to start documenting 
 
 Anyway, what you're likely most interested in for the moment are example jobs:
 
-[Example Jobs]
+[[Example Jobs]]
