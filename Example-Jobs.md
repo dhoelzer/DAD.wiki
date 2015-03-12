@@ -2,6 +2,8 @@ DAD now allows you to write Ruby code directly in the Jobs interface.  At the mo
 
 To make this easy, we've exposed some of the DAD internals with easy APIs.  Of course, since we're dropping you into Ruby you can essentially Monkey Patch anything to do anything, but the purpose of the API is to allow you to easily search and generate alerts without having to know SQL or any other "hard" stuff.  Examples are below:
 
+[[Hosts Up]]
+
 [[Statistical Alerting]]
 
 [[DAD Disk Space Warnings]]
