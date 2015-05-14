@@ -4,6 +4,8 @@ To make this easy, we've exposed some of the DAD internals with easy APIs.  Of c
 
 [[Hosts Up]]
 
+[[sudo activity]]
+
 [[Statistical Alerting]]
 
 [[DAD Disk Space Warnings]]
