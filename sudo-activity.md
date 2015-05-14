@@ -25,4 +25,4 @@ This example demonstrates how to identify interesting 'sudo' activity.  Notice, 
       end
     end
 
-checkSu
+    checkSu
