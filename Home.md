@@ -1,11 +1,11 @@
 Welcome to the DAD wiki!
 
 
-** Important Note **
+# Important Note
 Please note that over the past week I've been making a large number of improvements for efficiency of inserts. This has lead to a decision to fundamentally change how events or currently stored.  Committed changes over the past week have doubled insert performance. The planned shift in the architecture is expected to increase that by at least 500%.  Additionally, the adjustments will improve display, searching and correlation performance by an estimated 10,000%, though I might be too optimistic there.
 
 This change will fundamentally change how events are stored, eliminating the positions table and related fields. The best advice would be to begin storing text logs long term now for reimportation when the changes are made. To this end, the automatic deletion of processed logs after 24 hours has been disabled in the log importer.
-** End Notice **
+# End Notice
 
 ![DAD Dashboard](http://auditcasts.com/dad.tiff)
 DAD has undergone some really substantial changes in the last few months.  It went from being an absolutely mess of PHP, Java, Perl and JavaScript to being almost entirely Ruby on Rails.  Of course, there's still some JavaScript in there and I have not yet gotten around to rewriting the syslog listener as a Ruby script, but that's coming soon.  As of May, 2015, DAD is able to hit sustained insert rates of more than 200 events per second on a small 16 gig development server.
