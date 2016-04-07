@@ -1,5 +1,11 @@
 Welcome to the DAD wiki!
 
+# Update: April 7, 2016
+The first pass at moving from tracking positions to tracking hunks has been hugely successful. With absolutely no optimizations on a dev instance running in a vagrant I'm getting double the insert rates that I get on my production server with 192 gigs of RAM!
+
+Another nice side effect is that I'm now effectively storing the *exact* log message in every case rather than a somewhat massaged copy. To avoid creating yet another join I'm storing the hunks in a string at the moment and then looking them up. We'll see if that proves to be a bad decision when we're looking at billions of events.
+
+The transition went so smoothly that it has me very suspicious. I'll be poking and prodding at it over the next few days and add in an insert cache for the hunks before I push the code up.
 
 # Important Note
 Please note that over the past week I've been making a large number of improvements for efficiency of inserts. This has lead to a decision to fundamentally change how events or currently stored.  Committed changes over the past week have doubled insert performance. The planned shift in the architecture is expected to increase that by at least 500%.  Additionally, the adjustments will improve display, searching and correlation performance by an estimated 10,000%, though I might be too optimistic there.
