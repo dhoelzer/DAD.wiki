@@ -76,6 +76,10 @@ rotating it logs nobody out. See [[Access Control]].
   recognisably the same one, with the API surface (`Event.search`,
   `Alert.genericAlert`, `Alert.hostUnreachable`, `System#hourly_stats`,
   `Event.diskUtilization`) still present.
+- `Event.diskUtilization` is present but its **semantics changed**: it now measures
+  the partition holding the archives rather than `/`, and returns `nil` rather than
+  `0` when the filesystem cannot be measured. Recipe code that compares it with `>`
+  will raise on `nil`. See [[DAD Disk Space Warnings]].
 
 ## One caveat about `Alert.hostUnreachable`
 

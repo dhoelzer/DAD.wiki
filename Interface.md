@@ -19,13 +19,21 @@ write** — a page being looked at used to issue an `UPDATE` per poll per viewer
 
 ![Dashboard](https://raw.githubusercontent.com/wiki/dhoelzer/DAD/images/dashboard.png)
 
-The four gauges are 7-day, 24-hour, and 1-hour event totals against a
-mean/standard-deviation band, and the two longitudinal charts are the logging rate
-and the insert rate. **There is no disk utilization chart.** The author commented
-it out in `bec738c` ("Hiding disk gauge", 2015-02-28) with the note *"Removed for
-now. There is a configured alert for this."* Disk usage is reported by the
-`disk_utilization` job and controlled by the archive floor under Preferences — see
-[[Retention and Archives]].
+Six charts render, drawn by `app/views/events/index.js.erb` and refreshed every
+60 seconds:
+
+| chart | kind | shows |
+|---|---|---|
+| `7_days_chart`, `1_day_chart`, `1_hour_chart` | gauge | total events over that window, against a mean and standard-deviation band derived from the hourly series |
+| `systems_chart`, `services_chart` | bar | events in the last 24 hours grouped by system and by service |
+| `logging_rate` | longitudinal | events per hour over 7 days |
+| `insert_rate` | longitudinal | inserts per second over 24 hours |
+
+**There is no disk utilization chart.** A seventh `draw_diskspace_graph` call sits
+commented out in that same file — `bec738c` ("Hiding disk gauge", 2015-02-28),
+with the note *"Removed for now. There is a configured alert for this."* Disk usage
+is reported by the `disk_utilization` job and controlled by the archive floor under
+Preferences; see [[Retention and Archives]].
 
 ## Search
 
