@@ -1,3 +1,9 @@
+> **[Historical, 2015](What-Changed-Since-2016).** This recipe was written when a
+> Job held arbitrary Ruby that the scheduler evaluated. DAD no longer accepts
+> user-authored code in a Job - the logic now belongs in a `JobHandler::HANDLERS`
+> entry. The model APIs it calls are still current, but read
+> [[What Changed Since 2016]] and [[Jobs]] before trying to use it.
+
 Here is an example job that identifies users sending an unusual number of emails outbound.  The more emails sent, the more interesting it becomes and the higher the alert level.  You may notice a pattern if you compare this to many of the other custom events.  In a sense, this is a recipe for how to create any custom alert based on absolutely any user activity correlation that you find interesting!
 
     timeframe = 1.hours.ago

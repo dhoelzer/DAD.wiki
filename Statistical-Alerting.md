@@ -1,3 +1,9 @@
+> **[Historical, 2015](What-Changed-Since-2016).** This recipe was written when a
+> Job held arbitrary Ruby that the scheduler evaluated. DAD no longer accepts
+> user-authored code in a Job - the logic now belongs in a `JobHandler::HANDLERS`
+> entry. The model APIs it calls are still current, but read
+> [[What Changed Since 2016]] and [[Jobs]] before trying to use it.
+
 This job takes advantage of some monkey patching we've done to the Math class to add mean, variance and standard deviation functions.  Leveraging these, event rate functions are provided in the models for Systems in addition to some Statistics logging that happens in its own model type.  Based on all of this we can produce alerts when the event rate goes "out of range"
 
     hosts = System.where(:monitor => true)

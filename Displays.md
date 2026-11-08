@@ -1,21 +1,66 @@
-Previously, DAD allowed you to define up to two key fields and positions that could be used to identify a specific type of event and to then select the fields (and the order) that you would want to display for those events along with explanatory text.  *This has been completely revised!*
+A **Display** reformats matching events in every event view. It is a `key` regex
+that recognises a line, plus a `display_script` that says how to reformat it.
 
-The previous arrangement, while powerful, was also extremely non-portable.  Not only would it be difficult to share your event interpretations with another DAD installation, but if your events were parsed even slightly differently the displays would not work at all since everything was keyed based on field positions.  The new approach solves this problem.
+> **This page describes the current design.** Before 2026 a display script was
+> Ruby: you defined a `parse_event(event_text)` method and `Event#parsed`
+> `eval`'d it inside the web process. That was arbitrary code execution from the
+> web UI, and it is gone. If you have old display scripts lying around, see
+> [[What Changed Since 2016]] — the `regex` directive is usually the way to port
+> them.
 
-When defining a display now you simply define a regular expression that will be used to match events and pass them to a custom display parser.  Within the "Script" window you must then define a function `parse_event`, that takes the complete event text as an argument.  What you return will be used as the display in all event output for all matching events.  An example script is below:
+## How it works
 
-    def parse_event(event_text)
-      regex = /.* postfix.* \[ [0-9]+ \] : (?<message_id>[^ ]+) to = < (?<recipient>[^ ]+) >.* relay = (?<relay>[^ ]+) .*status = (?<status>.*)$/
-      fields = event_text.match(regex)
-      if !fields.nil?
-        return "Email ID #{fields['message_id']} to #{fields['recipient']} was handled by #{fields['relay']} relay - Status: #{fields['status']}"
-      end
-      regex = /.* [0-9][0-9]:[0-9][0-9]:[0-9][0-9] (?<unprocessed>.* postfix.*)$/
-      fields = event_text.match(regex)
-      return "**NO MATCH!** #{event_text}" if fields.nil?
-      return "**UNMATCHED DISPLAY** #{fields['unprocessed']}"
-    end
+1. `Display.helper_for_event(raw_line)` returns the **first** Display whose `key`
+   regex matches the line. Displays are tried in default order, so ordering
+   matters when patterns overlap.
+2. `Event#parsed` runs that Display's `display_script` through `DisplayRule`,
+   which **parses** the spec and renders the line. No Ruby from the database is
+   ever evaluated.
+3. Events that match no Display render normally.
 
-The real beauty of this arrangement is that it is very flexible.  The display above handles a very specific type of Postfix message.  As you are likely aware, however, Postfix generates many different types of messages.  Note the "UNMATCHED DISPLAY" that is returned toward the end.  While this is simply a reminder for me, I hope that you can see that you can easily define multiple regular expressions that could be used to parse the many different Postfix messages that occur and render each in a different way.
+## The directive language
 
-As was true previously, events that do not trigger a display filter will continue to render normally.
+One directive per line. `#` starts a comment.
+
+| directive | meaning |
+|---|---|
+| `fields 1,2,5` | emit these 1-based positional fields, in this order (position = whitespace-split index of the raw line) |
+| `regex PATTERN` | emit PATTERN's capture groups instead of positions; with no groups, the whole match |
+| `label 3=proto:` | prefix the 3rd **emitted** token with `proto:` |
+| `join ,` | join emitted tokens with this separator (default: a single space) |
+
+`join`'s separator may not be a plain space — that is already the default.
+`label` indexes the emitted token list, not the raw field list, so it composes
+with `fields` and `regex`.
+
+### Example
+
+Postfix queue-id lines. `key`: `postfix.*status=`
+
+```
+regex (\w+): to=<([^>]+)>, relay=([^ ]+),.*status=(.*)
+join ,
+label 2=to:
+label 3=relay:
+label 4=status:
+```
+
+Matching lines render as their queue id, recipient, relay and status — each token
+still clickable as a search link in the event views. As with the old design, one
+Display can carry several patterns so a chatty daemon renders differently per
+message type.
+
+## Validation and failure modes
+
+- A malformed spec is **rejected on save**: `Display#display_script_is_valid`
+  calls `DisplayRule.validate`, and the form shows the offending line number.
+- At render time a spec that fails to parse, or that selects no fields, returns
+  the raw line unchanged rather than raising. A bad rule degrades to "no
+  reformatting" instead of breaking the dashboard.
+- A `key` regex that is malformed or under-specified raises during
+  `Regexp.new`/`match`; that is swallowed, a warning is logged
+  (`Had to rescue: <key>`), and evaluation continues with the next Display.
+
+## Permissions
+
+Displays are behind the `Detective` right. See [[Access Control]].

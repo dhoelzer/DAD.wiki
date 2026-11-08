@@ -1,3 +1,9 @@
+> **[Historical, 2015](What-Changed-Since-2016).** This recipe was written when a
+> Job held arbitrary Ruby that the scheduler evaluated. DAD no longer accepts
+> user-authored code in a Job - the logic now belongs in a `JobHandler::HANDLERS`
+> entry. The model APIs it calls are still current, but read
+> [[What Changed Since 2016]] and [[Jobs]] before trying to use it.
+
 Here's another awesome example.  This time we're looking to see if we have outbound email that's destined for a large number of recipients and calling out the sender.  In this example we also have a caveat; there are sometimes internal system emails generated that do not have a sender.  The script watches for and ignores these.  Note the simplicity!
 
     timeframe = 1.hours.ago

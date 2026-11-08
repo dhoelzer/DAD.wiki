@@ -1,3 +1,9 @@
+> **[Historical, 2015](What-Changed-Since-2016).** This recipe was written when a
+> Job held arbitrary Ruby that the scheduler evaluated. DAD no longer accepts
+> user-authored code in a Job - the logic now belongs in a `JobHandler::HANDLERS`
+> entry. The model APIs it calls are still current, but read
+> [[What Changed Since 2016]] and [[Jobs]] before trying to use it.
+
 Another example of generating alerts based on user activity in a web application based on the logs being forwarded into DAD.  What amazes most people is how little actual code is required to make this happen:
 
     timeframe = 2.hours.ago

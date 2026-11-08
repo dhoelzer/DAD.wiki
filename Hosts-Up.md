@@ -1,3 +1,9 @@
+> **[Historical, 2015](What-Changed-Since-2016).** This recipe was written when a
+> Job held arbitrary Ruby that the scheduler evaluated. DAD no longer accepts
+> user-authored code in a Job - the logic now belongs in a `JobHandler::HANDLERS`
+> entry. The model APIs it calls are still current, but read
+> [[What Changed Since 2016]] and [[Jobs]] before trying to use it.
+
 Bear in mind that the creation of jobs should be reserved for the most trusted individuals who will be touching the log management system.  With that in mind, the ability to create arbitrary scripts within the interface is quite powerful, as illustrated below.  Here we have an example script that can be used to check to see if a host is alive not just by pinging it but by checking a variety of ports, making it possible to check on systems that otherwise might not respond!
 
     def up?(host)

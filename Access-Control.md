@@ -1,0 +1,72 @@
+Authorization is **one fail-closed filter**. `ApplicationController::CONTROLLER_RIGHTS`
+maps each controller to the rights that may reach it, and a controller missing
+from that map is unreachable to everyone — denying by default rather than
+allowing by default.
+
+## Rights
+
+| right | controllers it unlocks |
+|---|---|
+| `Admin` | everything, including users, roles, rights, sessions, preferences, services, statistics, words, hunks |
+| `Viewer` | events, alerts, searches, systems |
+| `Commentator` | commenting on alerts, and exclusions |
+| `Taskmaster` | the jobs screens |
+| `Detective` | displays and stored searches |
+
+## Roles
+
+Two roles are seeded by `db/seeds.rb`:
+
+- **Administrators** — `Admin` only.
+- **Analyst** — `Viewer`, `Commentator`, `Taskmaster`, `Detective`.
+
+Seeding is idempotent: every lookup is `find_or_create_by!` and every join is
+guarded, so re-running it (which `provision.sh` does on every provision) leaves the
+same counts. It deliberately does **not** reset an admin password that has been
+changed since.
+
+The admin password comes from `DAD_ADMIN_PASSWORD`; seeding raises rather than
+creating a well-known default account.
+
+## Login state is a database row, not a signed cookie
+
+`gatekeeper` reads `cookies[:sessionID]` and resolves it with
+`Session.find_by(session_hash: …)`. The token is `SecureRandom.hex(32)` and is
+written as a **plain** cookie value. Nothing in `app/`, `lib/` or `config/` uses
+`cookies.signed`, `cookies.encrypted`, `MessageVerifier`, or `MessageEncryptor`.
+
+Consequences worth remembering:
+
+- Leaking `SECRET_KEY_BASE` defeats CSRF protection (it signs the Rails
+  `cookie_store` session, which carries only the CSRF token and flash) but does
+  **not** impersonate anyone.
+- Rotating `SECRET_KEY_BASE` logs nobody out, because sessions are rows looked up
+  by token, not payloads signed with the key. Only the `_Events_session` cookie is
+  invalidated, and it is re-minted on the next request.
+- Sessions expire after 1 hour and are refreshed to +1 hour on each request. An
+  admin can force-terminate one via `sessions#destroy`.
+- `sessions#create`/`new`/`edit`/`update` are not routed: minting a session row by
+  hand would bypass the password check entirely.
+
+## Lockout
+
+Logon increments `attempts` on a bad password and locks the account past 4
+attempts. The counter resets 5 minutes after the last attempt, and on success.
+
+## Password storage
+
+Passwords are bcrypt (`BCrypt::Password.create`, explicit cost). A legacy
+`salt$sha256hex` hash still verifies and is transparently upgraded to bcrypt on the
+next successful logon. Passwords longer than 72 bytes are rejected rather than
+silently truncated by bcrypt.
+
+The stored hash is never rendered into HTML or the JSON API. The edit form does not
+pre-fill the password field — resubmitting it used to re-hash the hash and lock the
+account out.
+
+## Changing a user's rights
+
+Rights are granted through roles: `users#role_add` / `role_remove`, and
+`roles#right_add` / `right_remove`. Both are POST and both are Admin-only. A
+reloaded `User` reports fresh rights (`User#right_names` is invalidated on
+`reload`).

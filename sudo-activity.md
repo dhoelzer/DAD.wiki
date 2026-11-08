@@ -1,3 +1,9 @@
+> **[Historical, 2015](What-Changed-Since-2016).** This recipe was written when a
+> Job held arbitrary Ruby that the scheduler evaluated. DAD no longer accepts
+> user-authored code in a Job - the logic now belongs in a `JobHandler::HANDLERS`
+> entry. The model APIs it calls are still current, but read
+> [[What Changed Since 2016]] and [[Jobs]] before trying to use it.
+
 This example demonstrates how to identify interesting 'sudo' activity.  Notice, too, that this moves to a more generalized approach using regular expressions to extract relevant data rather than relying on precise column positions.  While you could write these in either way, the regular expression approach should allow for these types of scripts to be easily shared between sites.
 
     def checkSu
