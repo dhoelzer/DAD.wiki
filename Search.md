@@ -2,6 +2,22 @@ Search is a **word-prefix index**, not a substring or full-text index. Knowing
 that is the difference between "the search is broken" and "the search is doing
 exactly what the index can do".
 
+## What the index contains
+
+`EventIngestor.stage_event` normalises the line before tokenising it:
+
+```ruby
+eventString.downcase!
+eventString.gsub!(/([^a-zA-Z0-9 \-_:@\*\/.])/," " )
+split_text = eventString.split(/\s+/)
+```
+
+So an indexed word contains only **lowercase letters, digits, and `- _ : @ * / .`**
+— anything else became a word separator. `events.hunks` still holds the original,
+unmodified line, which is what [[Displays]] and the event views render. The index
+and the display are built from different strings; that is the single most common
+source of "the search missed something I can see on screen".
+
 ## How a query is executed
 
 `Event.search(search_string, time_range, offset, limit)`:
@@ -25,11 +41,17 @@ which is what it used to do.
 | You search for | You get | You do not get |
 |---|---|---|
 | `sshd` | any word starting with `sshd` — `sshd:`, `sshd2` | a line containing `xsshd` |
-| `fail` | `fail`, `failed` | `unfail`, `failure` if it is a separate word… it does match `failure` |
-| `"connection refused"` (quoted) | events containing both `connection` and `refused`, in any order, as word prefixes | an exact phrase — there is no phrase matching |
+| `failure` | `failure`, `failures` | `fail` — a prefix match runs term → word, not word → term |
+| `connection refused` | events containing both words, in any order | an exact phrase, or that the two are adjacent |
+| `user=bob` | nothing, ever | — `=` is not in any indexed word; it was replaced by a space, so the words are `user` and `bob` |
 
-Terms are ANDed. There is no OR, no NOT, and no proximity. To exclude, use
-[[Displays|display filters]] for presentation or run two searches.
+Terms are ANDed. There is no OR, no NOT, and no proximity. To narrow what the
+dashboard shows, use [[Exclusions]]; to change how a line renders, use
+[[Displays]].
+
+Because the query is downcased but **not** punctuation-normalised, a term holding
+any character outside `- _ : @ * / .` silently matches nothing. Strip it or split
+the term.
 
 Word text is truncated at 255 characters on ingest (the column is a fixed-width
 string), so very long tokens collide on the truncated form and are searched as one
