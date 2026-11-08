@@ -51,6 +51,12 @@ run for reasons that look like a code regression but are leftover state.
 - A failed `CONCURRENTLY` index build leaves an `INVALID` index that keeps its name
   and that `index_exists?` still reports healthy, wedging `db:migrate`. The CI
   Postgres job asserts none exist.
+- A `CHECK` constraint can be **created** on SQLite but not added by
+  `ALTER TABLE ADD CONSTRAINT`, so `20261108000001_add_integrity_constraints`
+  guards its `jobs.frequency` CHECK behind an adapter check. On SQLite the model
+  validation is the only enforcement, which means the SQLite suite cannot prove
+  that branch — only the Postgres job can. Same shape as the partitioning tests:
+  skip on SQLite rather than assert something SQLite cannot express.
 
 ## CI
 

@@ -1,4 +1,4 @@
-Screenshots of the web UI as it runs today (Rails 8.1.4, 2026). They were taken
+Screenshots of the web UI as it runs today (Rails 8.1.4.1, 2026). They were taken
 against a seeded demonstration dataset, so the hosts, users, and event text are
 **fabricated** — the layout, controls, and column sets are real.
 
@@ -65,6 +65,28 @@ answering a different question.
 
 Creating a job means picking one of the registered `JobHandler::HANDLERS` names
 from a dropdown — the form stores no code. See [[Jobs]].
+
+## Paginated lists
+
+Every management index screen is paginated at **25 rows per page**; `?page=N`
+selects one, and the line under the table reads `Page 2 of 3 (64 total)`.
+
+![Sessions, page 1 of 2](https://raw.githubusercontent.com/wiki/dhoelzer/DAD/images/sessions-paginated.png)
+
+![Statistics, page 1 of 6](https://raw.githubusercontent.com/wiki/dhoelzer/DAD/images/statistics-paginated.png)
+
+These screens used to assign a bare `Model.all` and render the whole table. Two of
+them grow without bound — `sessions` through ordinary logins, and `statistics`, an
+append-only series written by the ingestion pipeline — so they eventually stopped
+rendering at all. `ApplicationController#paginate` plus the `pagination_nav`
+helper replaced it on all twelve: users, sessions, jobs, roles, rights,
+preferences, comments, exclusions, searches, displays, systems, statistics.
+
+`?page` is clamped at both ends: a non-numeric or non-positive value falls back to
+page 1, and a page past the last one is pulled back to it rather than rendering an
+empty table. Pagination is hand-rolled rather than a gem — the app pins sprockets
+3 and jquery-rails for asset-pipeline reasons, and a dependency is not worth
+adding to page a table.
 
 ## Users, roles, and rights
 

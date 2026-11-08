@@ -7,8 +7,15 @@ that let a Job row or a display filter run arbitrary Ruby are gone, SQL is
 parameterized throughout, `events`/`events_words` are range-partitioned by month
 with archive-before-drop retention, the Rails 4.2 → 8.1.4 upgrade landed, and CI
 runs the whole suite on both SQLite and Postgres with three blocking security
-gates, and the dependency audit is clean. See [[What Changed Since 2016]] before
-using any older page here.
+gates, and the dependency audit is clean.
+
+A follow-up pass closed four defects that had survived that one, each reproduced
+by a failing test first: a blank job Frequency could crash-loop the scheduler so
+**no** job ran, two accounts could share a username (the second could never sign
+in), the per-request session lookup scanned the whole `sessions` table, and every
+management index rendered an unbounded table.
+
+See [[What Changed Since 2016]] before using any older page here.
 
 ## How the pieces fit together
 

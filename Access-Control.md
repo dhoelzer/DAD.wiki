@@ -49,6 +49,18 @@ Consequences worth remembering:
   admin can force-terminate one via `sessions#destroy`.
 - `sessions#create`/`new`/`edit`/`update` are not routed: minting a session row by
   hand would bypass the password check entirely.
+- `session_hash` carries a **unique index**. `gatekeeper` resolves the cookie on
+  every authenticated request, and that lookup used to be a full table scan.
+- Expired rows are reclaimed by `Session.purge_expired`, called on logon and by
+  the seeded hourly `prune_sessions` job. Without that, a browser that was closed
+  never presents its token again, so its row — and the table the per-request
+  lookup reads — grew without bound.
+- `do_logon` deletes the signing-in user's other rows first, so a second logon
+  reclaims that account's abandoned sessions immediately.
+- `username` carries a unique index and is validated as present and unique.
+  `do_logon` resolves credentials with `find_by`, so before that a second account
+  sharing a name could never sign in, silently, and a blank username was a
+  reachable account.
 
 ## Lockout
 

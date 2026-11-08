@@ -11,7 +11,7 @@ whatever user the scheduler ran as (root under the old `provision.sh`). Creating
 Job was therefore remote code execution by construction.
 
 Current design: `Job#script` is a **name** looked up in `JobHandler::HANDLERS`, a
-closed registry of six operations. `Job` validation rejects an unregistered name,
+closed registry of seven operations. `Job` validation rejects an unregistered name,
 and `JobHandler.perform` raises `UnknownHandler` rather than falling back to
 `eval`. See [[Jobs]].
 
@@ -46,6 +46,38 @@ module process-wide, shared with every gem that touches it, and it carried a rea
 bug. The helpers now live in `Stats` (`app/models/stats.rb`), with the hourly
 reductions in `BucketStats`. Empty input returns `0.0` rather than `NaN`, because
 `NaN` used to reach the dashboard charts and render gauges with `NaN` axes.
+
+## Added: integrity constraints the application never had
+
+A 2026 pass found three things no layer had ever enforced. Each was reproduced
+with a failing test against the then-current `master` before being fixed.
+
+**A blank Frequency field could stop every job.** `Job#frequency` was an
+unvalidated integer, and `scheduler.rb` computed `next_run` on a line sitting
+*outside* its `begin/rescue`. A nil frequency raised past the rescue, out of the
+loop and out of the process; `Restart=always` restarted it, the crashing row's
+`next_run` had not advanced so it was re-selected immediately, and no Job ran at
+all. The loop body is now `JobScheduler` (testable), `frequency` is validated and
+defaults to 3600, and a row with no usable interval is *disarmed* rather than
+crashing the process. See [[Jobs]].
+
+**Two accounts could share a username.** Nothing enforced uniqueness, and
+`do_logon` resolves credentials with `find_by`, so the lowest id won and the
+second account could never sign in — silently, with no error to the operator. A
+blank username was also accepted and reachable by submitting the logon form with
+the field left empty. `users.username` now has a unique index plus model
+validation. The migration repairs existing duplicates by suffixing the row id and
+renames blanks to `disabled-account-<id>`; it deletes no account, because an
+account is an operator's work.
+
+**The per-request session lookup scanned the whole table.** `gatekeeper` resolves
+`cookies[:sessionID]` with `find_by(session_hash:)` on every authenticated
+request, and `sessions.session_hash` had no index at all. It now has a unique one.
+See [[Access Control]].
+
+Migration `20261108000001_add_integrity_constraints` carries all three. It runs
+`disable_ddl_transaction!` and builds the indexes `CONCURRENTLY` on Postgres, so
+it does not lock the tables the web tier writes to.
 
 ## Corrected: the single-quote mangling note
 

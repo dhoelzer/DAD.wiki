@@ -26,6 +26,9 @@ have a search engine over nothing.
                      │ scheduler.rb       (dad-scheduler)           │
                      │   runs due Job rows through a fixed handler  │
                      │   registry — no user-authored code is run    │
+                     │   (loop body in JobScheduler, so it is       │
+                     │   testable and one bad row cannot stop the   │
+                     │   rest)                                      │
                      └──────────────────────────────────────────────┘
 ```
 

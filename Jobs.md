@@ -27,17 +27,40 @@ seeded demonstration dataset; see [[Interface]].
 | `disk_utilization` | reports usage of the partition holding the event archives |
 | `maintain_event_partitions` | creates next month's partitions, archives and drops expired ones (Postgres only; seeded daily) |
 | `tune_dashboard_feed` | persists the self-tuned live-feed size (seeded hourly) |
+| `prune_sessions` | reclaims login sessions whose expiry has passed (seeded hourly) |
 
-`db:seed` creates the last two. The others exist for operators who want them on a
+`db:seed` creates the last three. The others exist for operators who want them on a
 different cadence.
 
 ## Failure behaviour
 
-A failing handler is rescued, raises a **Critical** alert, and the Job is still
-rescheduled. A permanently broken Job therefore raises an alert on every cycle
-forever — fix or delete the Job rather than acknowledging the alert repeatedly.
+The loop body lives in `JobScheduler`, not inline in `scheduler.rb`, so it can be
+tested. A failing handler is rescued, raises a **Critical** alert, and the Job is
+still rescheduled. A permanently broken Job therefore raises an alert on every
+cycle forever — fix or delete the Job rather than acknowledging the alert
+repeatedly.
 
-`Job` validation rejects a `script` that is not a registered name, and
+A Job with no usable `frequency` is handled differently, and deliberately so.
+`frequency` used to be an unvalidated integer, and the line that computed
+`next_run` sat **outside** the `begin/rescue`. A blank Frequency field in the form
+saved a nil, the scheduler raised `undefined method 'seconds' for nil` past the
+rescue and out of the process, and because the crashing row's `next_run` never
+advanced it was re-selected on every start. Under `Restart=always` that is a
+permanent crash loop in which **no Job runs at all** — not just the broken one.
+
+So now:
+
+- `Job` validates `frequency` as a positive integer, and the form cannot save a
+  blank or non-positive one.
+- The column defaults to 3600, and migration `20261108000001` rewrites any
+  existing nil/zero/negative row to 3600 before adding a `CHECK` (Postgres only —
+  SQLite cannot `ALTER TABLE ADD CONSTRAINT`).
+- If a row still has no usable interval, `JobScheduler.reschedule` **disarms** it:
+  `next_run` goes NULL, which the `next_run < ?` predicate never matches, plus a
+  Critical alert. It stops being selected instead of alerting once a minute
+  forever. Set a positive interval to re-enable it.
+
+`Job` validation also rejects a `script` that is not a registered name, and
 `JobHandler.perform` raises `UnknownHandler` rather than falling back to `eval`.
 An unrecognised name is treated as a data error (or a tampered row), not something
 to interpret.
@@ -56,6 +79,8 @@ HANDLERS = {
 ```
 
 Keep handlers idempotent — the scheduler re-runs a failing Job on the next cycle.
+Add the name to `db/seeds.rb` too if a fresh install should run it by default;
+`SeedsIdempotencyTest` asserts each seeded Job appears exactly once.
 Each handler takes a single optional scalar argument and returns a String summary
 that `scheduler.rb` writes to its log (`journalctl -u dad-scheduler`). The Jobs
 screens do not display handler output — they show name, operation, owner,
