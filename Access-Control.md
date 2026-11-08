@@ -28,6 +28,8 @@ changed since.
 The admin password comes from `DAD_ADMIN_PASSWORD`; seeding raises rather than
 creating a well-known default account.
 
+![Log on](https://raw.githubusercontent.com/wiki/dhoelzer/DAD/images/login.png)
+
 ## Login state is a database row, not a signed cookie
 
 `gatekeeper` reads `cookies[:sessionID]` and resolves it with
@@ -70,3 +72,11 @@ Rights are granted through roles: `users#role_add` / `role_remove`, and
 `roles#right_add` / `right_remove`. Both are POST and both are Admin-only. A
 reloaded `User` reports fresh rights (`User#right_names` is invalidated on
 `reload`).
+
+![Users](https://raw.githubusercontent.com/wiki/dhoelzer/DAD/images/users.png)
+
+![Rights held by a role](https://raw.githubusercontent.com/wiki/dhoelzer/DAD/images/role-rights.png)
+
+![Roles held by a user](https://raw.githubusercontent.com/wiki/dhoelzer/DAD/images/user-roles.png)
+
+Screenshots are from a seeded demonstration dataset; see [[Interface]].

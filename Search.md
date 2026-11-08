@@ -78,7 +78,25 @@ word.
   SQLite path now uses a bytewise comparison. This is exactly the class of bug a
   SQLite-only test suite cannot see, which is why CI has a Postgres job.
 
+## The search form
+
+![Search results](https://raw.githubusercontent.com/wiki/dhoelzer/DAD/images/search-results.png)
+
+The bar, timeframe, and result limit sit above the live feed; results replace the
+feed in place. Screenshot from a seeded demonstration dataset; see [[Interface]].
+
+> **Known bug (RECOMMENDATIONS §2.3).** The *Timeframe* dropdown is dead. The
+> "Timeframe Search?" checkbox is a Rails `check_box`, which always submits
+> `timesearch_enabled[enabled]=0` when unticked, and `EventsController#search`
+> branches on the *presence* of that key. Every search submitted from the form
+> therefore takes the absolute-date branch with the `datetime_select` defaults — a
+> now→now window — and reports `0 events match`. Tick the box and set a real
+> start/end until it is fixed; the screenshot above was taken that way. The
+> relative window works when the parameter is simply omitted.
+
 ## Stored searches
 
 A `Search` row is a saved search string plus its time window — a bookmark. The
 query is still executed by `Event.search`; nothing is cached.
+
+![Stored searches](https://raw.githubusercontent.com/wiki/dhoelzer/DAD/images/saved-searches.png)

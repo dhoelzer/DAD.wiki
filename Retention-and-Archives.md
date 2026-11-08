@@ -98,3 +98,11 @@ The `disk_utilization` job reports the partition holding the archives, not the r
 filesystem, and names the directory it measured. If that partition cannot be
 measured it says `disk utilization unknown` rather than `0%` — a missing reading
 must not look like an empty disk.
+
+![Preferences: the archive free-space floor](https://raw.githubusercontent.com/wiki/dhoelzer/DAD/images/preferences.png)
+
+The floor itself is `preferences.archiveFreeSpacePercent` (Admin-only, clamped to
+0..100 on write; nil or 0 means pruning is off). There is **no disk utilization
+chart on the dashboard**: the author commented it out in `bec738c` ("Hiding disk
+gauge", 2015-02-28), noting *"Removed for now. There is a configured alert for
+this."* The job output and the floor are the live surfaces. See [[Interface]].

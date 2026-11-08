@@ -30,6 +30,7 @@ Three processes, three systemd units, one database. Details in [[Architecture]].
 
 | I want to… | Read |
 |---|---|
+| see what the UI looks like | [[Interface]] |
 | understand the system | [[Architecture]] |
 | install or upgrade it | [[Installation]] |
 | write a display filter | [[Displays]] |

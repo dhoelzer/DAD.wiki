@@ -3,6 +3,13 @@ is in the past. Creating one means **choosing an operation from a fixed list** i
 the Jobs form. No Ruby, shell command, or other user-authored code is stored or
 executed anywhere in DAD.
 
+![Jobs](https://raw.githubusercontent.com/wiki/dhoelzer/DAD/images/jobs.png)
+
+![New job](https://raw.githubusercontent.com/wiki/dhoelzer/DAD/images/job-new.png)
+
+The `script` column holds the handler *name*, not code. Screenshots are from a
+seeded demonstration dataset; see [[Interface]].
+
 > **This replaced the 2015 design.** `Job#script` used to hold arbitrary Ruby that
 > `scheduler.rb` ran through `eval`, as whatever user the scheduler ran as — root
 > under the old `provision.sh`. The recipe pages on this wiki were written against

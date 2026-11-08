@@ -1,0 +1,114 @@
+Screenshots of the web UI as it runs today (Rails 8.1.4, 2026). They were taken
+against a seeded demonstration dataset, so the hosts, users, and event text are
+**fabricated** — the layout, controls, and column sets are real.
+
+## Logging in
+
+![Log on](https://raw.githubusercontent.com/wiki/dhoelzer/DAD/images/login.png)
+
+`/users/logon` posts to `/users/do_logon`. A successful logon mints a `Session`
+row and sets a plain `sessionID` cookie — sessions are database rows looked up by
+token, not signed cookies. See [[Access Control]] for the consequences, the
+5-attempt lockout, and how rights are granted.
+
+## The dashboard
+
+`/` is the live feed plus the throughput charts. The feed is refreshed by
+`/events/recent`, which `Event.recent_events` self-tunes and which **must not
+write** — a page being looked at used to issue an `UPDATE` per poll per viewer.
+
+![Dashboard](https://raw.githubusercontent.com/wiki/dhoelzer/DAD/images/dashboard.png)
+
+The four gauges are 7-day, 24-hour, and 1-hour event totals against a
+mean/standard-deviation band, and the two longitudinal charts are the logging rate
+and the insert rate. **There is no disk utilization chart.** The author commented
+it out in `bec738c` ("Hiding disk gauge", 2015-02-28) with the note *"Removed for
+now. There is a configured alert for this."* Disk usage is reported by the
+`disk_utilization` job and controlled by the archive floor under Preferences — see
+[[Retention and Archives]].
+
+## Search
+
+![Search results](https://raw.githubusercontent.com/wiki/dhoelzer/DAD/images/search-results.png)
+
+The search bar, timeframe, and result limit sit above the feed; results replace
+the feed in place. Search is a **word-prefix index**, so `failure` finds
+`failures` but never `fail`. Read [[Search]] before concluding a search missed
+something.
+
+> **Known bug.** The *Timeframe* dropdown is currently dead. The "Timeframe
+> Search?" checkbox always submits `timesearch_enabled[enabled]=0` when unticked,
+> and the controller branches on the *presence* of that key, so every search from
+> the form takes the absolute-date branch with a now→now window and reports
+> `0 events match`. Tick the box and set a real start/end until it is fixed
+> (RECOMMENDATIONS §2.3). The screenshot above was taken that way.
+
+## Jobs
+
+![Jobs](https://raw.githubusercontent.com/wiki/dhoelzer/DAD/images/jobs.png)
+
+![New job](https://raw.githubusercontent.com/wiki/dhoelzer/DAD/images/job-new.png)
+
+Creating a job means picking one of the registered `JobHandler::HANDLERS` names
+from a dropdown — the form stores no code. See [[Jobs]].
+
+## Users, roles, and rights
+
+Rights are granted to roles, and roles to users. There is no per-user right.
+
+![Users](https://raw.githubusercontent.com/wiki/dhoelzer/DAD/images/users.png)
+
+![Roles](https://raw.githubusercontent.com/wiki/dhoelzer/DAD/images/roles.png)
+
+![Rights held by a role](https://raw.githubusercontent.com/wiki/dhoelzer/DAD/images/role-rights.png)
+
+![Roles held by a user](https://raw.githubusercontent.com/wiki/dhoelzer/DAD/images/user-roles.png)
+
+![The right catalogue](https://raw.githubusercontent.com/wiki/dhoelzer/DAD/images/rights.png)
+
+![Active sessions](https://raw.githubusercontent.com/wiki/dhoelzer/DAD/images/sessions.png)
+
+`Admin` unlocks everything, including these screens. A controller absent from
+`ApplicationController::CONTROLLER_RIGHTS` is unreachable to everyone. Details in
+[[Access Control]].
+
+## Preferences, including the disk floor
+
+![Preferences](https://raw.githubusercontent.com/wiki/dhoelzer/DAD/images/preferences.png)
+
+`archiveFreeSpacePercent` is the floor that lets DAD prune event archives when the
+archive partition fills. It is **off unless an admin sets it** (nil or 0 means
+off), it is clamped to 0..100 on write, and pruning is unrecoverable — an archive
+is usually the only copy of a month the database already dropped. See
+[[Retention and Archives]].
+
+## Alerts
+
+![Alerts](https://raw.githubusercontent.com/wiki/dhoelzer/DAD/images/alerts.png)
+
+Alerts carry a criticality, an optional system and service, and the events that
+triggered them. Acknowledging is per-alert or all-at-once. See
+[[Statistical Alerting]].
+
+## Displays, exclusions, and stored searches
+
+![Displays](https://raw.githubusercontent.com/wiki/dhoelzer/DAD/images/displays.png)
+
+A Display reformats matching lines using a small directive language that is
+parsed, never evaluated. See [[Displays]].
+
+![Exclusions](https://raw.githubusercontent.com/wiki/dhoelzer/DAD/images/exclusions.png)
+
+Exclusions only affect the live dashboard feed, not search. See [[Exclusions]].
+
+![Stored searches](https://raw.githubusercontent.com/wiki/dhoelzer/DAD/images/saved-searches.png)
+
+A stored search is a bookmark — a search string plus a time window. Nothing is
+cached. See [[Search]].
+
+## Systems
+
+![Systems](https://raw.githubusercontent.com/wiki/dhoelzer/DAD/images/systems.png)
+
+Systems are associated to incoming lines by `System` association rules, and drive
+the per-host statistics behind the alerting recipes.

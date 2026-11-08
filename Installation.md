@@ -49,7 +49,7 @@ the connection.
 
 | variable | required | used by | notes |
 |---|---|---|---|
-| `SECRET_KEY_BASE` | **yes** (production) | Rails | Session cookie signing. Without it Rails refuses to boot. |
+| `SECRET_KEY_BASE` | **yes** (production) | Rails | Signs the Rails `cookie_store` session, which carries only the CSRF token and flash — **not** login state, which is a `sessions` table row. Without it Rails refuses to boot. See [[Access Control]]. |
 | `DATABASE_URL` | one of these two | Rails / `config/database.yml` | e.g. `postgres://rails:pw@127.0.0.1/events_prod`. Takes precedence when set. |
 | `DAD_DB_USER` / `DAD_DB_PASSWORD` / `DAD_DB_NAME` / `DAD_DB_HOST` | ↑ | `config/database.yml` | Used only when `DATABASE_URL` is unset. `DAD_DB_NAME` defaults to `events_prod`, `DAD_DB_HOST` to `127.0.0.1`. |
 | `DAD_ADMIN_USER` | no | `db/seeds.rb` | Defaults to `admin`. |
