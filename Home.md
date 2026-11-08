@@ -1,13 +1,14 @@
 DAD ingests syslog, indexes every word, and gives you a web UI for searching the
 corpus, alerting on patterns, and running scheduled maintenance against it.
 
-**Status (2026-11).** Rails 8.1.4 on Ruby 3.3.8, PostgreSQL in production, MIT
+**Status (2026-11).** Rails 8.1.4.1 on Ruby 3.3.8, PostgreSQL in production, MIT
 licensed. The 2026 review-and-hardening pass is complete: the two `eval` sinks
 that let a Job row or a display filter run arbitrary Ruby are gone, SQL is
 parameterized throughout, `events`/`events_words` are range-partitioned by month
 with archive-before-drop retention, the Rails 4.2 → 8.1.4 upgrade landed, and CI
 runs the whole suite on both SQLite and Postgres with three blocking security
-gates. See [[What Changed Since 2016]] before using any older page here.
+gates, and the dependency audit is clean. See [[What Changed Since 2016]] before
+using any older page here.
 
 ## How the pieces fit together
 

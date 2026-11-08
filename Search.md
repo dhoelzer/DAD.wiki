@@ -85,14 +85,18 @@ word.
 The bar, timeframe, and result limit sit above the live feed; results replace the
 feed in place. Screenshot from a seeded demonstration dataset; see [[Interface]].
 
-> **Known bug (RECOMMENDATIONS §2.3).** The *Timeframe* dropdown is dead. The
-> "Timeframe Search?" checkbox is a Rails `check_box`, which always submits
-> `timesearch_enabled[enabled]=0` when unticked, and `EventsController#search`
-> branches on the *presence* of that key. Every search submitted from the form
-> therefore takes the absolute-date branch with the `datetime_select` defaults — a
-> now→now window — and reports `0 events match`. Tick the box and set a real
-> start/end until it is fixed; the screenshot above was taken that way. The
-> relative window works when the parameter is simply omitted.
+Unticked, **Timeframe Search** searches the relative window from the *Timeframe*
+dropdown. Ticked, it searches the absolute start/end range. When the date fields
+cannot be read the result line says so, rather than returning `0 events match` for
+a window the operator never asked for.
+
+> This toggle was broken until recently (RECOMMENDATIONS §2.3). The checkbox is a
+> Rails `check_box`, which always submits `timesearch_enabled[enabled]=0` when
+> unticked, and `EventsController#search` branched on the *presence* of that key —
+> a Hash, so always truthy. Every search submitted from the form took the
+> absolute-date branch with the `datetime_select` defaults, a now→now window, and
+> reported `0 events match`. Fixed in `7e0f435`; the screenshot above predates the
+> fix and was taken by ticking the box.
 
 ## Stored searches
 

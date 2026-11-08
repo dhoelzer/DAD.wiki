@@ -45,12 +45,17 @@ the feed in place. Search is a **word-prefix index**, so `failure` finds
 `failures` but never `fail`. Read [[Search]] before concluding a search missed
 something.
 
-> **Known bug.** The *Timeframe* dropdown is currently dead. The "Timeframe
-> Search?" checkbox always submits `timesearch_enabled[enabled]=0` when unticked,
-> and the controller branches on the *presence* of that key, so every search from
-> the form takes the absolute-date branch with a now→now window and reports
-> `0 events match`. Tick the box and set a real start/end until it is fixed
-> (RECOMMENDATIONS §2.3). The screenshot above was taken that way.
+Leaving **Timeframe Search** unticked searches the relative window from the
+*Timeframe* dropdown. Ticking it searches the absolute start/end range instead. If
+those date fields cannot be read, the result line says so rather than quietly
+answering a different question.
+
+> This toggle was broken until recently: the checkbox always submitted
+> `timesearch_enabled[enabled]=0` when unticked and the controller branched on the
+> *presence* of that key, so every search from the form took the absolute-date
+> branch with a now→now window and reported `0 events match`. Fixed in
+> `7e0f435` (RECOMMENDATIONS §2.3). The screenshot above predates the fix and was
+> taken by ticking the box.
 
 ## Jobs
 

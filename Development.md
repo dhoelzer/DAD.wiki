@@ -65,6 +65,13 @@ image bump is a deliberate change rather than silent environment drift):
 | `provisioning` | `bash -n provision.sh` and `systemd-analyze verify` on the units |
 | `security` | three **blocking** gates: `bundle-audit`, `brakeman`, and `gitleaks` over the working tree |
 
+A green `security` job is a snapshot, not a property: `ruby-advisory-db` moves
+under a pinned lock without any code changing, so the gate can go red on its own.
+It did — 43 advisories appeared across 11 gems once Rails 8.1.4.1 was published,
+cleared by a patch-level `bundle update` with no `Gemfile` constraint changed
+(`rails '~> 8.1.0'` already permitted it). Re-run `bundle-audit` rather than
+trusting any count written into the docs.
+
 `gitleaks` needs a custom rule: the built-in patterns do not flag this project's
 actual failure mode, a long hex literal written as
 `config.secret_key_base = ENV["SECRET_KEY_BASE"] || '<hex>'`. `.gitleaks.toml`
@@ -91,8 +98,9 @@ deterministic on SQLite instead of racing `SQLite3::BusyException`.
 
 ## Toolchain notes worth knowing
 
-- Ruby 3.3.8, Bundler 2.6.7, Rails 8.1.4 (tag `rails-8.1.4`). The upgrade path was
-  4.2 → 5.2 → 6.1 → 7.1 → 7.2 → 8.0 → 8.1.4, one commit per minor step.
+- Ruby 3.3.8, Bundler 2.6.7, Rails 8.1.4.1. The upgrade path was 4.2 → 5.2 → 6.1
+  → 7.1 → 7.2 → 8.0 → 8.1.4 (tag `rails-8.1.4`), one commit per minor step; the
+  lock now sits on the 8.1.4.1 patch release.
 - `minitest ~> 5.25` is load-bearing and easy to "clean up" by mistake: minitest 6
   narrowed `Minitest::Test.run`, and railties' TestUnit runner still calls it with
   three arguments.
