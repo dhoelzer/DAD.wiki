@@ -57,7 +57,9 @@ HANDLERS = {
 
 Keep handlers idempotent — the scheduler re-runs a failing Job on the next cycle.
 Each handler takes a single optional scalar argument and returns a String summary
-that goes into the scheduler log.
+that `scheduler.rb` writes to its log (`journalctl -u dad-scheduler`). The Jobs
+screens do not display handler output — they show name, operation, owner,
+last/next run and frequency.
 
 If you are porting one of the [[Example Jobs|alerting recipes]] on this wiki, that
 handler is where the logic now belongs. The building blocks are unchanged:

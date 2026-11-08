@@ -50,10 +50,21 @@ A missing reading must never be reported as `0%`.
 
 ## You probably do not need this recipe
 
-DAD ships this alert built in. The `disk_utilization` handler in
+DAD ships the equivalent check built in. The `disk_utilization` handler in
 `JobHandler::HANDLERS` reports usage of the partition holding the archives, names
 the directory it measured, and prints `disk utilization unknown` when it cannot
 measure it. Create the Job from the Jobs form — no code required. See [[Jobs]].
+
+Note where its output lands: `scheduler.rb` logs the handler's return value
+
+```ruby
+Rails.logger.info "job #{job.name} -> #{JobHandler.perform(job.script)}"
+```
+
+so the reading goes to the scheduler's log (the journal under systemd), **not** to
+the Jobs screens. The Jobs show page lists name, operation, owner, last/next run
+and frequency — it does not display handler output. Read it with
+`journalctl -u dad-scheduler`.
 
 ![Jobs](https://raw.githubusercontent.com/wiki/dhoelzer/DAD/images/jobs.png)
 

@@ -33,7 +33,8 @@ Six charts render, drawn by `app/views/events/index.js.erb` and refreshed every
 commented out in that same file — `bec738c` ("Hiding disk gauge", 2015-02-28),
 with the note *"Removed for now. There is a configured alert for this."* Disk usage
 is reported by the `disk_utilization` job and controlled by the archive floor under
-Preferences; see [[Retention and Archives]].
+Preferences; see [[Retention and Archives]]. The job's reading goes to the
+scheduler log — `journalctl -u dad-scheduler` — not to the Jobs screens.
 
 ## Search
 
