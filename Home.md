@@ -21,6 +21,13 @@ bind-parameter limit and the flush failed outright, and the importer's word-cach
 lifetime was never initialised, so the first cache prune on a long ingest killed
 the process. See [[Architecture]].
 
+The same line of work then profiled ingest end to end and found the bottleneck was
+not batching but the words table: every token missing from the word cache was
+resolved against the database one at a time. Resolving them in bulk per batch cut
+a 20,000-line run from 186,089 statements to 360 and made ingest **6.4×** faster
+on a cold `words` table, **2.36×** faster at steady state — writing exactly the
+same index rows, so search is untouched. See [[Architecture]].
+
 See [[What Changed Since 2016]] before using any older page here.
 
 ## How the pieces fit together

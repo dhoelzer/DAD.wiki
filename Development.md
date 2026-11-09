@@ -120,6 +120,38 @@ tests with `RAILS_ENV=development` cross it — see
 `test/models/event_ingest_limits_test.rb`. Same shape as the `SqlPlaceholders`
 failure above: SQLite-green, production-broken.
 
+**Words are resolved in bulk at flush time, not per token during staging.**
+`stage_event` defers any token missing from the word cache into `@staged_tokens`,
+and `performPendingInserts` resolves the batch through `Word.resolve_ids` before
+building the statements. Three things that shape protects, and that any change
+here has to keep:
+
+- `@staged_tokens` carries the **event id and `generated` value per event**, not
+  just per batch. Dropping a token makes an event no search can find; attributing
+  it to the wrong event makes a wrong search hit. Neither raises.
+- Resolution is **all-or-nothing**. Rows are built locally and appended only once
+  every token has an id, and `storeEvent`'s rollback unwinds `@staged_tokens`
+  along with the other two staging arrays. The importer's per-line `rescue` calls
+  `flush_and_wait`, so a partial append followed by a retry would write some index
+  rows twice and return the same event twice from search.
+- `words.text` has **no unique index**, so one text can already have several rows.
+  `Word.resolve_ids` keeps the **lowest** id, which is what the old per-token
+  `find_by` returned. A `pluck().to_h` keeps the highest instead, silently
+  pointing new index rows at a different word than the existing ones use — and
+  searches for that token then stop matching the older events.
+
+Truncation to the 255-character column lives in `Word.truncate_for_column` and is
+applied by both `stage_event` and `resolve_ids`. If lookup and storage ever
+disagree about the form of a long token, every token over 255 characters misses on
+every pass and inserts a fresh row each time. `Word.find_or_add` is the
+single-token form of `resolve_ids`; do not reimplement it alongside it.
+
+Throughput regressions here are silent — nothing fails, ingest just gets slower.
+`test/models/event_ingest_word_resolution_test.rb` asserts the mechanism rather
+than a timing: that the `(event_id, word_id)` rows written match the tokens, that
+each token is attributed to its own event, and that a batch whose tokens are all
+cached issues **no** statement against `words` at all.
+
 ## Toolchain notes worth knowing
 
 - Ruby 3.3.8, Bundler 2.6.7, Rails 8.1.4.1. The upgrade path was 4.2 → 5.2 → 6.1

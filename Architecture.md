@@ -103,13 +103,50 @@ Before chunking, a production-sized batch failed the flush outright with
 `too many SQL variables`. Batch size is now bounded by memory and by how much
 duplication you will tolerate across a crash, not by the database.
 
+### Word resolution
+
+A token already in the word cache (below) is stamped and indexed as the line is
+parsed. A token that is **not** in the cache is not looked up at that moment — it
+is held, together with the event id and `generated` value it came from, until the
+batch is flushed. At flush the whole batch's unknown tokens are resolved at once:
+one indexed lookup for the words that already exist, one bulk insert for the rest,
+chunked so neither statement approaches the bind-parameter limits described above.
+
+That batching is the single largest factor in ingest throughput. On 20,000
+realistic syslog lines holding 46,450 distinct words, resolving each token as it
+was parsed issued **186,089** statements and **46,515** transactions; resolving
+them per batch issues **360** and **67**. End to end:
+
+| situation | before | after | |
+|---|---|---|---|
+| `words` table empty (first run, backfill) | 23.15 s | 3.62 s | **6.4×** |
+| `words` already populated (steady state) | 8.43 s | 3.57 s | **2.36×** |
+
+Use the second row when sizing a running collector and the first when sizing a
+backfill.
+
+The `events_words` rows written are identical either way — 1,153,964 rows and
+46,450 words for an 80,000-event corpus, before and after, with no orphaned rows
+and no null `word_id`s — so this is not a change to what the index contains, only
+to how quickly it gets built. Search plans and timings are unaffected.
+
+One consequence worth knowing: a word seen for the first time reaches the `words`
+table only when its batch is flushed. On a crash it is re-read along with the rest
+of that batch, which is the same at-least-once boundary described above rather
+than a new one.
+
 ### The word cache
 
 `EventIngestor` caches token → word id in memory to keep ingest off the `words`
-table. It is pruned by TTL, not by size: once more than 100,000 words are cached,
-the next flush drops entries not used within `cache_lifetime` seconds and nudges
-that lifetime up or down to keep the cache near 100,000. The lifetime starts at
-320 seconds. The `prune_words` job calls the same routine by hand. See [[Jobs]].
+table entirely for words it has already seen. It is pruned by TTL, not by size:
+once more than 100,000 words are cached, the next flush drops entries not used
+within `cache_lifetime` seconds and nudges that lifetime up or down to keep the
+cache near 100,000. The lifetime starts at 320 seconds. The `prune_words` job
+calls the same routine by hand. See [[Jobs]].
+
+A word resolved during a flush is added to the cache, which is what makes the
+steady-state case cheap: after the first batch that contains a token, no batch
+issues any statement against `words` for it again while it stays cached.
 
 ## Statistics
 

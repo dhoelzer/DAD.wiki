@@ -130,6 +130,37 @@ The lesson both share: ingest state lives in class-level variables, and
 `resetCaches` is the only place it is defined. Anything not initialised there is
 broken in exactly the ways above — invisible until a run is long or large enough.
 
+## Changed: how words get into the index
+
+Not a defect — a throughput finding, recorded here because it changes what the
+ingest path does.
+
+Ingest used to resolve every token that missed the in-memory word cache straight
+against the database, one at a time, as each line was parsed: a lookup, and for a
+new word an insert in its own transaction. On 20,000 realistic syslog lines that
+was 186,089 statements and 46,515 transactions, and the words table accounted for
+about 55% of total ingest time. Raising the batch size could not help: once
+batches were chunked to the database's parameter limit (above), throughput stopped
+improving past roughly 2000 events per batch, so the remaining cost was elsewhere.
+
+Unknown tokens are now held until the batch is flushed and resolved in bulk — one
+indexed lookup for words that already exist, one bulk insert for the rest. On the
+same corpus that is 360 statements and 67 transactions, and end to end **6.4×**
+faster with an empty `words` table and **2.36×** faster once it is populated. The
+steady-state number is the one that matters for a running collector; the 6.4× is
+what a backfill sees.
+
+**What did not change:** the `events_words` rows written are identical — same row
+count, same word count, no orphans, no null `word_id`s — and the search plan is
+unchanged. This is a faster way to build the same index, not a different index.
+Nothing about query behaviour, truncation, or the 255-character limit moved. See
+[[Architecture]].
+
+Worth knowing if you are reading ingest logs after a crash: a word seen for the
+first time now reaches the `words` table when its batch is flushed rather than
+when its line was parsed. It is still covered by the same at-least-once guarantee;
+it just lands slightly later.
+
 ## Still true
 
 - Word-position tracking was dropped in 2016 and is still not back: search is a
