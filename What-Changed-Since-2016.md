@@ -98,6 +98,38 @@ signs the Rails `cookie_store` session, which carries only the CSRF token and
 flash. So leaking it defeats CSRF protection but does not impersonate anyone, and
 rotating it logs nobody out. See [[Access Control]].
 
+## Added: ingest limits that only production hit
+
+A later pass looked at the ingestion write path and found two defects that the
+test suite could not reach. Both were reproduced with failing tests against the
+then-current `master` first.
+
+**A production-sized batch was rejected by the database.** Each flush built one
+multi-row `INSERT` per table with no cap on rows. `events_words` takes three
+columns and gets roughly sixteen index rows per event, so the production default
+batch of 2000 events needs on the order of 96,000 bind parameters, against
+per-statement ceilings of 32,766 (SQLite) and 65,535 (Postgres). Past the ceiling
+the adapter raises `too many SQL variables` — a hard failure, not a slowdown. The
+suite could not see it because `DEFAULT_BULK_INSERT_SIZE` is 1 in development and
+test, so in-process tests flush one event at a time. Batches are now chunked at
+the adapter's ceiling and committed in a single transaction, so a batch is still
+all-or-nothing and batch size is no longer bounded by the database. See
+[[Architecture]].
+
+**The importer died on its first word-cache prune.** `prune_words` reads
+`cache_lifetime` before it writes it, and nothing ever assigned it: `resetCaches`
+initialises every other piece of ingest state but not that one, and the commit
+that extracted `EventIngestor` out of `Event` moved the reader and the writer
+while dropping the `@@cachelifetime = 320` assignment. Pruning is triggered once
+more than 100,000 words are cached, so this surfaced mid-file on a long ingest as
+`TypeError: can't convert NilClass into an exact number`. The three tests that
+touched `prune_words` all set the value by hand, which is why the suite stayed
+green. The default is restored and `resetCaches` now owns it.
+
+The lesson both share: ingest state lives in class-level variables, and
+`resetCaches` is the only place it is defined. Anything not initialised there is
+broken in exactly the ways above — invisible until a run is long or large enough.
+
 ## Still true
 
 - Word-position tracking was dropped in 2016 and is still not back: search is a

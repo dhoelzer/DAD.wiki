@@ -15,6 +15,12 @@ by a failing test first: a blank job Frequency could crash-loop the scheduler so
 in), the per-request session lookup scanned the whole `sessions` table, and every
 management index rendered an unbounded table.
 
+A further ingest pass closed two more, again each reproduced by failing tests
+first: a production-sized batch built an `INSERT` over the database's
+bind-parameter limit and the flush failed outright, and the importer's word-cache
+lifetime was never initialised, so the first cache prune on a long ingest killed
+the process. See [[Architecture]].
+
 See [[What Changed Since 2016]] before using any older page here.
 
 ## How the pieces fit together

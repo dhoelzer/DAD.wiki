@@ -102,6 +102,24 @@ loses rows or duplicates them. Ingest tests drain the queue (`flush_and_wait`)
 between staging steps so exactly one writer is active — that is what makes them
 deterministic on SQLite instead of racing `SQLite3::BusyException`.
 
+**All ingest state must be initialised in `resetCaches`.** It is the single place
+that class-level state is defined. Two defects came from variables it did not
+cover: `@cachelifetime` was never assigned anywhere, so the first `prune_words`
+on a long ingest raised `TypeError: can't convert NilClass into an exact number`
+and killed the importer mid-file; and the statement-parameter ceiling needed a
+home alongside it.
+
+**Some ingest limits are invisible to an in-process test run.**
+`DEFAULT_BULK_INSERT_SIZE` is 1 in development and test, so every in-process test
+flushes one event at a time and no test can reach a production-sized batch. That
+is how a batch exceeding the adapter's bind-parameter ceiling survived: 2000
+events is roughly 16 `events_words` rows each, about 96,000 parameters against
+ceilings of 32,766 (SQLite) and 65,535 (Postgres), and past the ceiling the
+adapter raises `too many SQL variables` instead of degrading. Only subprocess
+tests with `RAILS_ENV=development` cross it — see
+`test/models/event_ingest_limits_test.rb`. Same shape as the `SqlPlaceholders`
+failure above: SQLite-green, production-broken.
+
 ## Toolchain notes worth knowing
 
 - Ruby 3.3.8, Bundler 2.6.7, Rails 8.1.4.1. The upgrade path was 4.2 → 5.2 → 6.1

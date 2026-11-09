@@ -21,7 +21,7 @@ seeded demonstration dataset; see [[Interface]].
 
 | operation | what it does |
 |---|---|
-| `prune_words` | trims the importer's in-memory word cache and re-tunes its lifetime |
+| `prune_words` | trims the importer's in-memory word cache and re-tunes its lifetime (starts at 320s) |
 | `reset_caches` | clears the importer's class-level caches (needed after a database rollback) |
 | `reset_stats` | resets the throughput clock behind the events/sec chart |
 | `disk_utilization` | reports usage of the partition holding the event archives |

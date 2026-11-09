@@ -88,6 +88,29 @@ A line that raises `StandardError` is logged at warn, counted as a `Statistic`
 series, and skipped. One bad record no longer wedges the pipeline, which it used
 to do permanently.
 
+### Batching
+
+A flush writes its batch as multi-row `INSERT`s, chunked to whatever the database
+allows in bind parameters per statement (32,766 on SQLite, 65,535 on Postgres),
+with all chunks committed in **one** transaction. So a batch is still
+all-or-nothing: a failure part-way through leaves no `events_words` row pointing
+at an event that was never written.
+
+The chunking is what makes batch size a free parameter. `events_words` is the
+binding table — three columns, and roughly sixteen index rows per event — so a
+2000-event batch needs on the order of 96,000 parameters, past both limits.
+Before chunking, a production-sized batch failed the flush outright with
+`too many SQL variables`. Batch size is now bounded by memory and by how much
+duplication you will tolerate across a crash, not by the database.
+
+### The word cache
+
+`EventIngestor` caches token → word id in memory to keep ingest off the `words`
+table. It is pruned by TTL, not by size: once more than 100,000 words are cached,
+the next flush drops entries not used within `cache_lifetime` seconds and nudges
+that lifetime up or down to keep the cache near 100,000. The lifetime starts at
+320 seconds. The `prune_words` job calls the same routine by hand. See [[Jobs]].
+
 ## Statistics
 
 `Statistic` rows are append-only samples written by the ingestion pipeline and
