@@ -86,10 +86,31 @@ committed SQLite-flavoured `db/schema.rb` and skips `db/migrate` entirely, so th
 partitioned shape is never built — and without a schema at all, the importer
 crash-loops on `relation "statistics" does not exist`.
 
-**No CI job builds this image.** That is how a `Dockerfile.dev` with a bare
-`gem install bundler` line — not a Dockerfile instruction, so the image could never
-build — sat on `master` unnoticed. If you change the `Dockerfile`, run
-`docker compose build` yourself; the suite will not tell you.
+**A CI job now builds this image.** It did not used to, which is how a
+`Dockerfile.dev` with a bare `gem install bundler` line — not a Dockerfile
+instruction, so the image could never build — sat on `master` unnoticed. The
+`docker` job in `.github/workflows/ci.yml` builds it, boots the stack, and then
+drives it: it asserts the `migrate` service left a partitioned
+`events`/`events_words` and at least one user, that the login page actually
+renders, that the app signs in and loads `/events`, that an asset path the page
+emitted returns 200, and that a UDP packet sent to `syslog`:514 ends up as a row
+in `events`. That last one is the only automated test of the Perl collector — no
+Ruby-level job would notice it failing to start.
+
+Two details that cost a debugging cycle each:
+
+- The probe line must carry a **syslog timestamp**. `EventIngestor` parses one off
+  the front and counts an unparseable line as a failure rather than storing it, so
+  a bare probe proves only that UDP is open.
+- The wait must **poll**, not sleep a fixed interval. Rotation needs a packet after
+  the 60s boundary and the importer scans `LogsToProcess` once a minute, so
+  packet-to-row latency is 0–60 s on top of that.
+
+CI steps run `bash -e`, so a bare `code=$(curl ...)` **aborts the step** if curl
+fails — the assignment carries its exit status. While Rails is still binding, the
+first request can be reset rather than refused, and that killed the boot poll on
+the runner against a perfectly healthy stack. Guard polling commands with
+`|| fallback`.
 
 ## Two databases, and why CI has both
 
@@ -157,7 +178,7 @@ run for reasons that look like a code regression but are leftover state.
 
 ## CI
 
-`.github/workflows/ci.yml` runs five jobs on `ubuntu-24.04` (pinned, so a runner
+`.github/workflows/ci.yml` runs six jobs on `ubuntu-24.04` (pinned, so a runner
 image bump is a deliberate change rather than silent environment drift):
 
 | job | what it does |
@@ -166,6 +187,7 @@ image bump is a deliberate change rather than silent environment drift):
 | `postgres` | the same suites on Postgres 17, plus schema-shape and `INVALID`-index assertions |
 | `assets` | precompiles **in production** (the only path that minifies), boots with a manifest present, asserts the bundle ships jQuery 3 and was minified, and that every emitted asset path exists |
 | `provisioning` | `bash -n provision.sh` and `systemd-analyze verify` on the units |
+| `docker` | builds the image, boots the Compose stack, and drives it: migrate+seed, a real login, an asset fetch, and a UDP packet that has to land in `events` |
 | `security` | three **blocking** gates: `bundle-audit`, `brakeman`, and `gitleaks` over the working tree |
 
 A green `security` job is a snapshot, not a property: `ruby-advisory-db` moves

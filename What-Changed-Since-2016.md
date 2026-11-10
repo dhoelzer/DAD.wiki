@@ -223,9 +223,11 @@ Two things worth knowing, both of which used to be invisible:
   `gem install bundler -v 2.6.7 --no-document` line, which is not a Dockerfile
   instruction, so `docker build` failed on it. It also shipped no JavaScript
   runtime, so every view render raised "Could not find a JavaScript runtime" —
-  ExecJS is reached through the sprockets pipeline in the layout. No CI job builds
-  the image, so neither was ever noticed. Fixed; adding a build step to CI is still
-  outstanding.
+  ExecJS is reached through the sprockets pipeline in the layout. No CI job built
+  the image, so neither was ever noticed. Both fixed, and a `docker` CI job now
+  builds the image and drives the running stack end to end — including a UDP probe
+  that asserts a syslog packet reaches `events`, which is the only automated test
+  of the collector.
 - **The collector and the importer agree on paths by coincidence.** `syslog.pl`
   hardcodes `/var/DAD/Logs/...`; `import_syslog.rb` uses paths relative to its
   working directory. They line up only because every systemd unit sets
