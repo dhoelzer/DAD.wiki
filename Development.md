@@ -52,18 +52,20 @@ docker compose down -v        # discard the database too
 
 Four things that will otherwise cost you an afternoon:
 
-- **The image `WORKDIR` is `/var/DAD`, not `/app`.** `syslog.pl` hardcodes
-  `$LOGSTAGING="/var/DAD/Logs/LogStaging"`, while `import_syslog.rb` uses paths
+- **The image `WORKDIR` is `/var/DAD`, not `/app`.** The collector hardcodes
+  `DEFAULT_STAGING="/var/DAD/Logs/LogStaging"`, while `import_syslog.rb` uses paths
   relative to its own working directory (`Dir.chdir('Logs/LogsToProcess')`, then
   `PROCESSED_DIR = '../ProcessedLogs'`). The two agree only because every systemd
   unit sets `WorkingDirectory=/var/DAD`. Nothing validates that they line up: pick
   any other working directory and the collector keeps accepting UDP packets and
   writes into a tree the importer never reads — silently, with no error anywhere.
-- **Rotation is traffic-driven, and the staging file reads as 0 bytes.**
-  `RotateLog` is called from `logit`, so with no inbound traffic the open staging
-  file is never moved into `LogsToProcess` and the importer sees nothing — a quiet
-  system looks like a broken importer. And Perl block-buffers `print LOG`, so the
-  file stays 0 bytes until rotation's `close(LOG)` flushes it. Neither is data loss.
+- **Rotation is traffic-driven.** `ensure_open` is called from the per-message
+  path, so with no inbound traffic the open staging file is never moved into
+  `LogsToProcess` and the importer sees nothing — a quiet system looks like a broken
+  importer. A single probe packet sits in `LogStaging` until a *second* packet
+  arrives after the 60s boundary, which is why the `docker` job sends two.
+  The collector flushes each record as it writes, so the staging file is readable
+  immediately rather than only after rotation.
 - **5432 is not published by default.** The app containers reach `db` over the
   Compose network by service name; publishing the port collides with a Postgres
   already running on your machine and `docker compose up` fails with "address
@@ -94,8 +96,9 @@ drives it: it asserts the `migrate` service left a partitioned
 `events`/`events_words` and at least one user, that the login page actually
 renders, that the app signs in and loads `/events`, that an asset path the page
 emitted returns 200, and that a UDP packet sent to `syslog`:514 ends up as a row
-in `events`. That last one is the only automated test of the Perl collector — no
-Ruby-level job would notice it failing to start.
+in `events`. That last one is the only automated end-to-end test of the collector
+through the importer — no Ruby-level job would notice it failing to start. The
+`collector` job covers its unit and integration tests, which `docker` does not run.
 
 Two details that cost a debugging cycle each:
 
@@ -178,7 +181,7 @@ run for reasons that look like a code regression but are leftover state.
 
 ## CI
 
-`.github/workflows/ci.yml` runs six jobs on `ubuntu-24.04` (pinned, so a runner
+`.github/workflows/ci.yml` runs seven jobs on `ubuntu-24.04` (pinned, so a runner
 image bump is a deliberate change rather than silent environment drift):
 
 | job | what it does |
@@ -188,6 +191,7 @@ image bump is a deliberate change rather than silent environment drift):
 | `assets` | precompiles **in production** (the only path that minifies), boots with a manifest present, asserts the bundle ships jQuery 3 and was minified, and that every emitted asset path exists |
 | `provisioning` | `bash -n provision.sh` and `systemd-analyze verify` on the units |
 | `docker` | builds the image, boots the Compose stack, and drives it: migrate+seed, a real login, an asset fetch, and a UDP packet that has to land in `events` |
+| `collector` | builds the Rust syslog collector: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, and `cargo test` (26 unit + 13 integration) |
 | `security` | three **blocking** gates: `bundle-audit`, `brakeman`, and `gitleaks` over the working tree |
 
 A green `security` job is a snapshot, not a property: `ruby-advisory-db` moves
@@ -270,6 +274,50 @@ Throughput regressions here are silent — nothing fails, ingest just gets slowe
 than a timing: that the `(event_id, word_id)` rows written match the tokens, that
 each token is attributed to its own event, and that a batch whose tokens are all
 cached issues **no** statement against `words` at all.
+
+## The syslog collector (Rust)
+
+`syslog_collector/` replaced `syslog.pl`. It is a zero-dependency crate — std
+only, so there is no supply chain to audit and no dependency lock to maintain.
+
+Build and test it on its own:
+
+```bash
+cd syslog_collector && cargo test          # 26 unit + 13 integration
+cargo fmt --all -- --check && cargo clippy --all-targets -- -D warnings
+```
+
+The integration tests spawn the real binary on high UDP ports and compare bytes on
+disk, so they need neither root nor Postgres. The `DAD_SYSLOG_*` variables exist
+for exactly that: production uses the defaults, and the tests override the port
+(above 1024) and the log directories.
+
+**What is the contract.** The collector appends `<source-ip> <message>\n`.
+`EventIngestor` stores that line whole in `events.hunks`, and `Event#event_fields`
+splits it on spaces — so the source IP is field 1 and the syslog timestamp follows
+it. The read side depends on the write side's formatting. The parsing is
+byte-oriented (`&[u8]`, never `String`) because Perl never decoded: a payload with
+invalid UTF-8 reaches `hunks` verbatim, and `EventIngestor` does the scrubbing.
+
+**Three deliberate departures from the Perl collector, all because it lost data.**
+Measured, not assumed:
+
+- It block-buffered stdio with no signal handler. 40 messages sent, **0 bytes
+  durable** after both SIGTERM and SIGKILL. The Rust collector flushes per record;
+  measured at 20 000 datagrams, that costs nothing (~400 k msgs/s).
+- It left the in-flight file stranded in `LogStaging` on every restart, and nothing
+  reads `LogStaging` — so up to 60s of logs were orphaned permanently, including on
+  a planned `systemctl restart`. `recover_orphans()` claims them at startup, which
+  covers SIGKILL, OOM, and power loss in a way a shutdown handler cannot.
+- `recv($buf, 1540)` silently truncated anything larger. The cap is now 65 507, the
+  maximum UDP payload; `events.hunks` is a `:text` column, so no schema change.
+
+Everything else is byte-identical, verified by running both collectors on UDP/514
+against the same 22-packet corpus: the rotated file the importer reads was the same
+2116 bytes with the same SHA-256. **That equivalence check is not automated** — it
+needed root, port 514, and a 61s rotation wait, and the Perl collector no longer
+exists to compare against. If you change the parse, re-verify the record format by
+hand.
 
 ## Toolchain notes worth knowing
 

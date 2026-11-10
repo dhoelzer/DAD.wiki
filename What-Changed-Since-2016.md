@@ -228,11 +228,37 @@ Two things worth knowing, both of which used to be invisible:
   builds the image and drives the running stack end to end — including a UDP probe
   that asserts a syslog packet reaches `events`, which is the only automated test
   of the collector.
-- **The collector and the importer agree on paths by coincidence.** `syslog.pl`
+- **The collector and the importer agree on paths by coincidence.** The collector
   hardcodes `/var/DAD/Logs/...`; `import_syslog.rb` uses paths relative to its
   working directory. They line up only because every systemd unit sets
   `WorkingDirectory=/var/DAD`, and nothing validates it. The image therefore uses
   `WORKDIR /var/DAD`. See [[Development]].
+
+## Changed: the syslog collector is Rust, not Perl
+
+`syslog.pl` is deleted. `syslog_collector/` is a zero-dependency Rust crate (std
+only) that speaks the same UDP/514 protocol and writes the same staging records.
+The Docker image builds it in a separate stage, so the runtime image no longer
+installs `perl` at all; `provision.sh` installs `rustc`/`cargo` and builds it into
+`/usr/local/bin`, where the `dad-syslog` unit now points.
+
+The rewrite was a chance to measure the collector rather than read it, and three
+measurements turned out to be **data loss**, now fixed:
+
+- Perl block-buffered `print LOG` with no signal handler. 40 messages sent, **0
+  bytes durable** after SIGTERM and after SIGKILL. The old docs called the 0-byte
+  staging file "buffering, not data loss" — that was wrong; nothing ever closed the
+  handle. The Rust collector flushes per record, which measures free.
+- Perl left the in-flight file in `LogStaging` on every restart, and **nothing reads
+  `LogStaging`** — so up to 60s of logs were orphaned permanently, including on a
+  planned `systemctl restart`. The collector now recovers those at startup.
+- `recv($buf, 1540)` silently truncated larger datagrams. The cap is now 65 507, the
+  maximum UDP payload.
+
+Everything else is byte-identical: run against the same 22-packet corpus, the file
+handed to the importer was the same 2116 bytes with the same SHA-256. The record
+format (`<source-ip> <message>`) and traffic-driven rotation are unchanged, because
+`Event#event_fields` and the CI probe depend on them. See [[Development]].
 
 ## Still true
 

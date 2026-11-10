@@ -40,7 +40,7 @@ See [[What Changed Since 2016]] before using any older page here.
 ## How the pieces fit together
 
 ```
- syslog/UDP:514 ───► syslog.pl        (dad-syslog)    writes Logs/LogStaging,
+ syslog/UDP:514 ───► syslog_collector (dad-syslog)    writes Logs/LogStaging,
                                                        rotates it on a 60s boundary
                                                        (only when traffic arrives)
                           │

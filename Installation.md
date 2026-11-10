@@ -5,6 +5,10 @@
 - **PostgreSQL** for production. Development and test can use SQLite, in which
   case the test suite needs no database server.
 - Apache + Phusion Passenger for the web UI (what `provision.sh` configures).
+- **Rust** (`rustc` + `cargo`) to build the syslog collector. It is a
+  zero-dependency crate, so the distro packages are enough; `provision.sh`
+  installs them and builds the collector into `/usr/local/bin`. The Docker image
+  needs nothing from you — it builds the collector in its own stage.
 - **Docker + Compose**, if you want the whole stack or the test suite against
   PostgreSQL without installing any of the above. See [[Development]].
 
@@ -86,7 +90,10 @@ the connection.
 | `DAD_ADMIN_PASSWORD` | **yes** to seed | `db/seeds.rb` | Seeding raises rather than creating a well-known default account. |
 | `DAD_EVENT_RETENTION_DAYS` | no | `EventPartitioning` | Postgres only. Days of event history retention keeps. **Default 365.** `0` or negative keeps every partition. A floor, not an exact age. |
 | `DAD_OFFLINE_STORAGE_DIR` | no | `EventPartitionBackup` | Where a month's CSV archive is written before its partition is dropped. Default `offline_storage` under the app root; `provision.sh` sets `/var/DAD/offline_storage`. |
-| `DAD_SYSLOG_DEBUG` | no | `syslog.pl` | Echoes every received message to the journal. Set in a drop-in when you need to confirm the collector is receiving anything. |
+| `DAD_SYSLOG_DEBUG` | no | `syslog_collector` | Echoes every received message to the journal. Set in a drop-in when you need to confirm the collector is receiving anything. |
+| `DAD_SYSLOG_PORT` | no | `syslog_collector` | UDP port to bind. Default **514**, which is privileged and needs `CAP_NET_BIND_SERVICE` (the unit grants it). Raising it is how the test suite runs the collector without root. |
+| `DAD_SYSLOG_STAGING` / `DAD_SYSLOG_PROCESSING` | no | `syslog_collector` | Where it writes and where it rotates into. Defaults are the production paths, `/var/DAD/Logs/LogStaging` and `/var/DAD/Logs/LogsToProcess`. **Only override these in a test environment**: `import_syslog.rb` reads `Logs/LogsToProcess` relative to its own working directory, so pointing the collector elsewhere silently disconnects the pipeline. |
+| `DAD_SYSLOG_ROTATE_SECS` | no | `syslog_collector` | Rotation interval. Default **60**. Shortened only by the integration tests; there is no reason to change it in production. |
 
 ## Where the secrets live
 
