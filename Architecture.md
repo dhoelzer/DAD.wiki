@@ -8,7 +8,9 @@ have a search engine over nothing.
                      ┌──────────────────────────────────────────────┐
  syslog/UDP:514 ───► │ syslog.pl          (dad-syslog)              │
                      │   writes Logs/LogStaging/syslog.<epoch>      │
-                     │   renames it to Logs/LogsToProcess every 60s │
+                     │   rotates it on a 60s boundary, but only     │
+                     │   when a packet arrives; renames to          │
+                     │   Logs/LogsToProcess at that point           │
                      └──────────────────────────────────────────────┘
                                         │
                      ┌──────────────────▼───────────────────────────┐
@@ -31,6 +33,25 @@ have a search engine over nothing.
                      │   rest)                                      │
                      └──────────────────────────────────────────────┘
 ```
+
+**The two halves of that pipeline resolve their log paths differently, and nothing
+checks that they agree.** `syslog.pl` hardcodes absolute paths —
+`$LOGSTAGING = "/var/DAD/Logs/LogStaging"`, `$LOGPROCESSING =
+"/var/DAD/Logs/LogsToProcess"`. `import_syslog.rb` uses paths **relative to its own
+working directory**: it `Dir.chdir`s into `Logs/LogsToProcess` and reaches
+`ProcessedLogs` as `../ProcessedLogs`. The diagram above is only accurate because
+every systemd unit sets `WorkingDirectory=/var/DAD`. Run either process from
+anywhere else and the collector keeps accepting UDP packets and writes into a tree
+the importer never reads — silently, with no error on either side. The Docker image
+uses `WORKDIR /var/DAD` for this reason; see [[Development]].
+
+Two consequences that read as bugs when you are watching a quiet system:
+
+- **Rotation is traffic-driven.** `RotateLog` is called from `logit`, so the rename
+  into `LogsToProcess` happens on an inbound packet, not on a timer. With no traffic
+  the staging file stays open and the importer has nothing to claim.
+- **The staging file reads as 0 bytes** until rotation's `close(LOG)` flushes Perl's
+  block buffer. The data is in the buffer, not lost.
 
 The `Logs/` directory is the handoff: the collector writes it, the importer
 consumes it, and nothing else should touch it.

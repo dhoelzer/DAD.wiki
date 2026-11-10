@@ -2,9 +2,11 @@
 
 - Ruby **3.3.8** (`.ruby-version`)
 - Rails **8.1** (installed via Bundler; Bundler 2.6.7 per `Gemfile.lock`)
-- **PostgreSQL** for production. Development and test use SQLite, so the test
-  suite needs no database server.
+- **PostgreSQL** for production. Development and test can use SQLite, in which
+  case the test suite needs no database server.
 - Apache + Phusion Passenger for the web UI (what `provision.sh` configures).
+- **Docker + Compose**, if you want the whole stack or the test suite against
+  PostgreSQL without installing any of the above. See [[Development]].
 
 ## The quick way (Vagrant)
 
@@ -17,6 +19,34 @@ Passenger, migrates, seeds, installs the three systemd units, and starts
 everything. It is safe to re-run. The box is then reachable at `192.168.155.15`
 (self-signed certificate), with the admin username and password printed at the end
 of provisioning and stored in `/etc/DAD/environment`.
+
+## The Docker way
+
+For development and testing — the app in its own containers, PostgreSQL in a
+separate one:
+
+```bash
+docker compose up --build
+```
+
+Browse to <http://localhost:3000> and sign in as `admin` / `dad_dev_password`.
+A one-shot `migrate` service builds the PostgreSQL schema from `db/migrate` on an
+empty database and seeds the roles, rights and admin user; on later starts it runs
+plain `db:migrate` and leaves your data alone.
+
+```bash
+docker compose logs -f importer    # the ingest daemon
+docker compose exec db psql -U dad dad_development
+docker compose down -v             # discard the database too
+```
+
+This is the **development and test path**. Production still deploys through
+`provision.sh` + systemd + Apache/Passenger, described below, because that is what
+serves the app over TLS with the three units under `systemd/`. The container split
+mirrors those units one-for-one — `db`, `migrate`, `web`, `importer`, `scheduler`,
+`syslog` — so the topology is the same one production runs.
+
+Gotchas and the reasoning behind each choice are on [[Development]].
 
 ## The manual way
 

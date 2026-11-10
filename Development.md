@@ -1,16 +1,95 @@
-## Getting the suite green locally
+## Running the suite
 
 ```bash
-bundle install
-bundle exec rake db:migrate RAILS_ENV=test
-bundle exec rake test          # unit + controller tests (SQLite, no server needed)
-bundle exec cucumber           # feature tests
+bin/docker-test                # both suites on PostgreSQL, in Docker — preferred
+bundle exec rake test          # unit + controller tests on SQLite, no server needed
+bundle exec cucumber           # feature tests on SQLite
 bundle exec brakeman -q        # static analysis, must report 0 warnings
 bundle exec bundle-audit check # dependency CVEs
 ```
 
+`bin/docker-test` needs only Docker. It builds the image, runs minitest and
+cucumber against the Compose `db` service, and then repeats the two assertions the
+CI `postgres` job makes: that `events` and `events_words` really are partitioned,
+and that no index was left `INVALID` by a failed `CONCURRENTLY` build. Extra
+arguments **replace** the container command rather than appending to it, so
+`bin/docker-test bundle exec rails test test/models/event_test.rb` runs one file
+and `bin/docker-test bash` opens a shell inside it.
+
+Prefer it over a bare `rake test` when the change touches SQL, partitioning, or
+indexes. On SQLite 32 tests skip; on Postgres only 3 do, and the 33 Postgres-only
+partitioning and index tests that skip on SQLite actually run.
+
+SQLite stays fully supported for a fast local loop — `bundle install && bundle exec
+rake db:migrate RAILS_ENV=test && bundle exec rake test` works unchanged.
+
 Use the cucumber **binary**, not `rake cucumber:ok` — the rake task runs cucumber
 in-process and minitest's autorun then dies on cucumber's `--profile` flag.
+
+## Running the whole stack in Docker
+
+```bash
+docker compose up --build     # migrate, then web + importer + scheduler + syslog
+```
+
+Browse to <http://localhost:3000> and sign in as `admin` / `dad_dev_password`
+(override with `DAD_ADMIN_PASSWORD=... docker compose up`). Without a seeded
+account the stack comes up with zero users: the login form renders fine but can
+never succeed, because `db/seeds.rb` raises rather than inventing a well-known
+account. The `migrate` service seeds only when the `users` table is empty —
+seeding on every start would re-create the maintenance Jobs an operator deleted.
+
+One image, one container per long-lived
+process — `db` (Postgres 17), `migrate` (one-shot), `web`, `importer`, `scheduler`,
+`syslog` — mirroring the three systemd units rather than supervising all three in
+one container, so the container topology is the topology production runs.
+
+```bash
+docker compose logs -f importer
+docker compose exec db psql -U dad dad_development
+docker compose down -v        # discard the database too
+```
+
+Four things that will otherwise cost you an afternoon:
+
+- **The image `WORKDIR` is `/var/DAD`, not `/app`.** `syslog.pl` hardcodes
+  `$LOGSTAGING="/var/DAD/Logs/LogStaging"`, while `import_syslog.rb` uses paths
+  relative to its own working directory (`Dir.chdir('Logs/LogsToProcess')`, then
+  `PROCESSED_DIR = '../ProcessedLogs'`). The two agree only because every systemd
+  unit sets `WorkingDirectory=/var/DAD`. Nothing validates that they line up: pick
+  any other working directory and the collector keeps accepting UDP packets and
+  writes into a tree the importer never reads — silently, with no error anywhere.
+- **Rotation is traffic-driven, and the staging file reads as 0 bytes.**
+  `RotateLog` is called from `logit`, so with no inbound traffic the open staging
+  file is never moved into `LogsToProcess` and the importer sees nothing — a quiet
+  system looks like a broken importer. And Perl block-buffers `print LOG`, so the
+  file stays 0 bytes until rotation's `close(LOG)` flushes it. Neither is data loss.
+- **5432 is not published by default.** The app containers reach `db` over the
+  Compose network by service name; publishing the port collides with a Postgres
+  already running on your machine and `docker compose up` fails with "address
+  already in use" before any container starts. For host access use the opt-in
+  override, bound to loopback because the credentials are `dad`/`dad`:
+  `docker compose -f docker-compose.yml -f docker-compose.db-port.yml up`
+- **Code is baked into the image, not bind-mounted.** The image runs as uid 1000;
+  mounting a checkout owned by a different uid makes Rails' `log/` and `tmp/`
+  writes fail with `EACCES` in a way that reads like an app bug. The gem layer is
+  cached, so after an edit `docker compose up --build` only re-runs `COPY . .`.
+
+`web` runs with `RAILS_ENV=development`, not `production`: production sets
+`public_file_server.enabled = false` and `assets.compile = false` because Apache
+serves assets, and there is no Apache in the stack. A production-mode container
+boots fine and 404s every stylesheet and script.
+
+The `migrate` service uses `db:migrate_from_scratch` on an empty database and plain
+`db:migrate` afterwards. Plain `db:migrate` on an empty Postgres database loads the
+committed SQLite-flavoured `db/schema.rb` and skips `db/migrate` entirely, so the
+partitioned shape is never built — and without a schema at all, the importer
+crash-loops on `relation "statistics" does not exist`.
+
+**No CI job builds this image.** That is how a `Dockerfile.dev` with a bare
+`gem install bundler` line — not a Dockerfile instruction, so the image could never
+build — sat on `master` unnoticed. If you change the `Dockerfile`, run
+`docker compose build` yourself; the suite will not tell you.
 
 ## Two databases, and why CI has both
 
@@ -21,18 +100,29 @@ emitted SQLite `?` placeholders through `exec_query`, Postgres rejected them
 outright, and production could not insert a single event while every SQLite job
 stayed green.
 
-To run the suite against Postgres locally:
+To run against Postgres without Docker, point `DATABASE_URL` at a local cluster:
 
 ```bash
 createuser dad && createdb -O dad dad_test
-DATABASE_URL=postgres://dad:dad@127.0.0.1:5432/dad_test bundle exec rake db:migrate_from_scratch
-DATABASE_URL=postgres://dad:dad@127.0.0.1:5432/dad_test bundle exec rake test
-DATABASE_URL=postgres://dad:dad@127.0.0.1:5432/dad_test bundle exec cucumber
+export DATABASE_URL=postgres://dad:dad@127.0.0.1:5432/dad_test
+bundle exec rake db:migrate_from_scratch
+bundle exec rake test
+bundle exec cucumber
 ```
 
 `db:migrate_from_scratch` (not `db:migrate`) is what builds the partitioned shape the
 Postgres tests need. Without `DATABASE_URL` everything runs on SQLite, and the
-partitioning and backup tests skip rather than fail.
+Postgres-only partitioning, backup and index tests skip rather than fail — which is
+the trap: a green SQLite run says nothing about the partitioned path.
+
+Cucumber against a remote database needs one extra allowance. DatabaseCleaner treats
+any host outside localhost / 127.0.0.1 / `*.local` as remote and refuses to clean it,
+so the Compose service name `db` trips the safeguard and every scenario errors before
+its first step. `features/support/env.rb` whitelists exactly that URL rather than
+clearing `allow_remote_database_url`, so a hand-set `DATABASE_URL` aimed at a real
+server still fails loudly. The whitelist must be set **before**
+`strategy = :transaction`: assigning a strategy constructs a cleaner, and the cleaner
+runs its safeguards in its constructor.
 
 **Never run `rake db:seed` against a shared test database.** It leaves an admin user
 and seeded Jobs behind, and the seed-idempotency test then fails on the next full

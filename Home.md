@@ -28,13 +28,21 @@ a 20,000-line run from 186,089 statements to 360 and made ingest **6.4×** faste
 on a cold `words` table, **2.36×** faster at steady state — writing exactly the
 same index rows, so search is untouched. See [[Architecture]].
 
+The project now also runs as a Docker Compose stack — the application in its own
+containers, PostgreSQL in a separate one — and `bin/docker-test` runs the whole
+suite against that PostgreSQL rather than SQLite, which is the engine production
+uses. The `Dockerfile` that shipped before it could not build at all: a bare
+`gem install` line is not a Dockerfile instruction, and the image had no JavaScript
+runtime. See [[Development]] and [[Installation]].
+
 See [[What Changed Since 2016]] before using any older page here.
 
 ## How the pieces fit together
 
 ```
  syslog/UDP:514 ───► syslog.pl        (dad-syslog)    writes Logs/LogStaging,
-                                                       rotates it every 60s
+                                                       rotates it on a 60s boundary
+                                                       (only when traffic arrives)
                           │
                      import_syslog.rb (dad-importer)   claims each file, feeds
                           │                            EventIngestor.storeEvent,
@@ -54,6 +62,7 @@ Three processes, three systemd units, one database. Details in [[Architecture]].
 | see what the UI looks like | [[Interface]] |
 | understand the system | [[Architecture]] |
 | install or upgrade it | [[Installation]] |
+| run it locally in Docker | [[Installation]] or [[Development]] |
 | write a display filter | [[Displays]] |
 | understand why a search missed | [[Search]] |
 | schedule or debug a job | [[Jobs]] |

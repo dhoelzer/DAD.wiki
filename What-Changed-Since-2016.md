@@ -203,6 +203,35 @@ first time now reaches the `words` table when its batch is flushed rather than
 when its line was parsed. It is still covered by the same at-least-once guarantee;
 it just lands slightly later.
 
+## Added: a Docker Compose stack, and the suite now runs on PostgreSQL
+
+The repo ships `Dockerfile`, `docker-compose.yml`, `docker-compose.db-port.yml`,
+`.dockerignore` and `bin/docker-test`. One image; one container per long-lived
+process — `db` (PostgreSQL 17), `migrate` (one-shot), `web`, `importer`,
+`scheduler`, `syslog` — matching the three systemd units rather than supervising
+everything in one container. Production deployment is unchanged: `provision.sh` +
+systemd + Apache/Passenger.
+
+`bin/docker-test` runs minitest and cucumber against the Compose database and then
+makes the same schema-shape and `INVALID`-index assertions the CI `postgres` job
+makes. It is now the preferred way to run the suite, because the SQLite path skips
+33 tests that the production engine needs exercised.
+
+Two things worth knowing, both of which used to be invisible:
+
+- **The image could not build.** The old `Dockerfile.dev` had a bare
+  `gem install bundler -v 2.6.7 --no-document` line, which is not a Dockerfile
+  instruction, so `docker build` failed on it. It also shipped no JavaScript
+  runtime, so every view render raised "Could not find a JavaScript runtime" —
+  ExecJS is reached through the sprockets pipeline in the layout. No CI job builds
+  the image, so neither was ever noticed. Fixed; adding a build step to CI is still
+  outstanding.
+- **The collector and the importer agree on paths by coincidence.** `syslog.pl`
+  hardcodes `/var/DAD/Logs/...`; `import_syslog.rb` uses paths relative to its
+  working directory. They line up only because every systemd unit sets
+  `WorkingDirectory=/var/DAD`, and nothing validates it. The image therefore uses
+  `WORKDIR /var/DAD`. See [[Development]].
+
 ## Still true
 
 - Word-position tracking was dropped in 2016 and is still not back: search is a
