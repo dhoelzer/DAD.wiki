@@ -53,6 +53,15 @@ Ingest tokenises each line on whitespace. Every distinct token becomes a row in
 `generated` column so the join can be partitioned and pruned alongside `events`.
 `events.hunks` holds the original, unmodified log line.
 
+`events_words` carries exactly one index: the composite
+`(word_id, generated, event_id)`, which search reads as a covering index. It used
+to carry a second, standalone index on `generated`, added in 2015. Nothing could
+use it — search always restricts on `word_id`, and retention drops whole
+partitions rather than deleting by timestamp — but every insert still had to
+extend it. It cost 28 bytes per row (~2.8 GB at 100M rows) and 5.1% of insert
+time, and removing it changed no search plan or timing. See
+[[What Changed Since 2016]].
+
 Searching is a lookup of `words` by text followed by a scan of `events_words` —
 see [[Search]]. There is no full-text index, no phrase matching, and no word
 position data.

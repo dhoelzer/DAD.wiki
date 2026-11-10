@@ -98,6 +98,48 @@ signs the Rails `cookie_store` session, which carries only the CSRF token and
 flash. So leaking it defeats CSRF protection but does not impersonate anyone, and
 rotating it logs nobody out. See [[Access Control]].
 
+That item is now **closed**. The value remains recoverable from the 2015 commit,
+but no live deployment is known to still hold it, which makes rotation moot; and
+rewriting shared history in a public repository with forks does not un-leak it, so
+that remains declined. `bin/rotate_secret_key_base` still exists as the general
+rotation path, because a signing key with no supported way to change it is its own
+problem regardless.
+
+## Removed: an index on `events_words` that nothing could use
+
+`events_words` carried two indexes: the composite
+`(word_id, generated, event_id)` search actually reads, and a standalone index on
+`generated` added in 2015. The second one was unreachable from every query in the
+application on both engines, while every ingest insert paid to extend it: 28 bytes
+per row — 34 MB at 1.27M rows, roughly 2.8 GB at the 100M-row scale the project
+assumes — and 5.1% of insert time.
+
+Nothing reads the join table by time alone: search always restricts on `word_id`,
+retention drops whole partitions rather than `DELETE`ing by timestamp, and the
+word admin screens never touch it. Confirmed rather than reasoned: SQLite's
+`EXPLAIN QUERY PLAN` never selected it, and on Postgres the partition child's
+composite index recorded `idx_scan=2` while it recorded `idx_scan=0`.
+
+Two numbers that had been quoted for it did not survive re-measurement. It was
+recorded as making search 2.3–185× faster: true when that was written, before the
+search rewrite, and false after it — search is now identical with or without the
+index (5.94 ms vs 5.95 ms). The "~6%" insert cost re-measures at 5.1%. The general
+lesson is that a performance claim measured against one query shape stops being
+true the moment that shape is rewritten, and nobody goes back to re-check it.
+
+Dropping it is not the usual `DROP INDEX CONCURRENTLY`. Postgres refuses that form
+for a *partitioned* index:
+
+```
+ERROR:  cannot drop partitioned index "index_events_words_on_generated" concurrently
+```
+
+A plain `DROP INDEX` cascades to every partition and leaves no orphaned child
+indexes, but takes `ACCESS EXCLUSIVE` on the parent, so the migration sets a 5
+second `lock_timeout`. On a busy collector that means the migration fails fast and
+is re-run later, rather than stalling ingest behind whatever writer happens to hold
+the lock. See [[Development]].
+
 ## Added: ingest limits that only production hit
 
 A later pass looked at the ingestion write path and found two defects that the

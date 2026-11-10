@@ -68,10 +68,14 @@ word.
   with a term matching 60k words: 534ms → 394ms for one term, 1386ms → 1067ms for
   three.
 - The term → `word_id` lookup stays a subquery rather than joining `words` into
-  the scan: joining forces `events_words` through the `generated` index and then
-  re-filtering, a full scan of every join row in the window. Restricting on
-  `word_id` lets Postgres use `index_events_words_on_word_id_and_generated_and_event_id`
-  as a covering index.
+  the scan: joining drives `events_words` off the time window and then re-filters,
+  a full scan of every join row in that window. Restricting on `word_id` lets
+  Postgres use `index_events_words_on_word_id_and_generated_and_event_id` as a
+  covering index, which is why that index is composite and why it is the only one
+  `events_words` carries. A standalone index on `generated` existed until 2026 and
+  was dropped: `EXPLAIN` never chose it on SQLite, and on Postgres the composite
+  index recorded `idx_scan=2` against its `idx_scan=0`. Search timings are
+  identical with and without it (5.94 ms vs 5.95 ms).
 - Prefix search was silently returning **nothing** on Postgres under an
   `en_US.UTF-8` collation, because `LIKE 'term%'` with a case-insensitive
   collation does not use the index the way the SQLite path did. Fixed, and the

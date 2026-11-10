@@ -47,7 +47,14 @@ run for reasons that look like a code regression but are leftover state.
   with `substr(cast(<ts> as text),1,13)` instead.
 - `db/schema.rb` is checked in as the **SQLite** flavour. Running `db:migrate`
   against Postgres rewrites it with `enable_extension` and `t.bigint`, which breaks
-  `db:schema:load` for dev/test. Never commit a Postgres-generated `schema.rb`.
+  `db:schema:load` for dev/test (`undefined method 'serial'`). Never commit a
+  Postgres-generated `schema.rb`.
+- Only a **development**-env `db:migrate` rewrites `schema.rb`:
+  `config/environments/test.rb` sets `dump_schema_after_migration = false`. So a
+  `db:migrate RAILS_ENV=test` runs the migration and leaves `schema.rb` untouched,
+  which looks like a clean diff and is not one. After verifying a migration on
+  Postgres, restore the file and regenerate it with a development-env SQLite
+  `db:migrate` before committing.
 - A failed `CONCURRENTLY` index build leaves an `INVALID` index that keeps its name
   and that `index_exists?` still reports healthy, wedging `db:migrate`. The CI
   Postgres job asserts none exist.
