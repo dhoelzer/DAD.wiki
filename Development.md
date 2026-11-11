@@ -1,7 +1,7 @@
 ## Running the suite
 
 ```bash
-bin/docker-test                # both suites on PostgreSQL, in Docker — preferred
+bin/docker-test                # all three suites on PostgreSQL, in Docker — preferred
 bundle exec rake test          # needs a PostgreSQL cluster and DATABASE_URL
 bundle exec cucumber           # needs a PostgreSQL cluster and DATABASE_URL
 bundle exec brakeman -q        # static analysis, must report 0 warnings
