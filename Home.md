@@ -37,6 +37,16 @@ in production. The `Dockerfile` that shipped before it could not build at all: a
 bare `gem install` line is not a Dockerfile instruction, and the image had no
 JavaScript runtime. See [[Development]] and [[Installation]].
 
+A final pass went to the browser-facing layer, which had never been tested: no test
+rendered the application layout at all. That suite now exists (`rake test:system`,
+40 runs), and it found real defects — the app emitted **209 duplicate `id` attributes
+across 17 pages**, and `complete: $.ajax()` in three places fired a **stray request
+for the page you were already on** every time it ran, including on the dashboard's
+60-second poll. Both are fixed and guarded. The stock scaffold stylesheet was merged
+into `application.css`, the 14 copy-pasted form error summaries became one partial,
+and the layout gained a `viewport` tag so the nav bar and alert queue are usable on a
+phone. See [[Interface]] and [[Development]].
+
 See [[What Changed Since 2016]] before using any older page here.
 
 ## How the pieces fit together

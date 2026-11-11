@@ -20,8 +20,34 @@ and `bin/docker-test bash` opens a shell inside it.
 development and test engine: it cannot partition `events`/`events_words`, so a
 SQLite run never exercised the shape production queries, and the adapter-conditional
 skips it caused are what made a green suite meaningless. The suite now reports
-**0 skips** — 436 runs / 1237 assertions — and a green run means the partitioned
-path actually ran.
+**0 skips** — 438 unit/controller runs plus 40 system runs, 1505 assertions in
+total — and a green run means the partitioned path actually ran.
+
+### Three suites, not one
+
+| command | covers |
+|---|---|
+| `bundle exec rake test` | models, ingest, controllers |
+| `bundle exec rake test:system` | rendered HTML — the layout, nav bar, partials, asset tags |
+| `bundle exec cucumber` | the ingest and search feature files |
+
+`rake test` **excludes `test/system` by design**: railties sets `DEFAULT_TEST_EXCLUDE`
+to `test/{system,dummy,fixtures}/**/*_test.rb`. So the browser-level suite needs its
+own task, or it never runs — which is how a whole class of view breakage reached
+`master`. `bin/docker-test` and CI both run all three.
+
+The system tests use **rack-test, not a real browser**, and that is deliberate. A
+real browser is not viable here: `ApplicationController#ssl` forces http → https
+outside development, and there is no matching `chromium-driver` for the installed
+Chromium, so Selenium fails at session creation. The https requirement is satisfied
+the way the controller tests already satisfy it, with `HTTPS=on` on the request env.
+
+The consequence matters when you write one: **rack-test runs no JavaScript.** Assert
+on the static shell the server rendered, never on AJAX-populated content — the
+dashboard's `#events` and `#stats` divs are empty here. Where the interesting
+behaviour *is* a script, render the script and assert on its text:
+`test/controllers/dashboard_render_test.rb` renders `/events.js` and pipes it
+through `node --check`.
 
 Use the cucumber **binary**, not `rake cucumber:ok` — the rake task runs cucumber
 in-process and minitest's autorun then dies on cucumber's `--profile` flag.
@@ -183,6 +209,73 @@ clearing `allow_remote_database_url`, so a hand-set `DATABASE_URL` aimed at a re
 server still fails loudly. The whitelist must be set **before**
 `strategy = :transaction`: assigning a strategy constructs a cleaner, and the cleaner
 runs its safeguards in its constructor.
+
+## Frontend conventions worth knowing
+
+The app has no build step, no bundler, and no framework. Sprockets concatenates
+`app/assets/javascripts/` and `app/assets/stylesheets/` into one JS bundle and one
+CSS bundle, and production serves them through Apache, not Rails.
+
+**Assets.** There is exactly one stylesheet, `application.css`. It used to be two:
+`application.css` plus a stock `scaffolds.css.scss` that had never been edited since
+the app was generated. Both went into the same bundle and neither referenced a
+selector the other defined, so they were merged. The scaffold rules still matter —
+every generated `_form.html.erb` uses `div.field`, `div.actions` and
+`#error_explanation`, every show page uses `#notice`, and `.field_with_errors` is
+emitted by Rails itself and appears in no view. Deleting them would restyle every
+form.
+
+`config.assets.compile = false` and `config.assets.digest = true` in production mean
+precompile writes **only** digested filenames, and Apache — not Rails — answers the
+request. So a hardcoded path like `src="/assets/spinner.gif"` 404s in production even
+though it works in development, where the pipeline compiles on demand. Use the
+helpers. `script/check_asset_paths.rb` runs in CI after a production precompile and
+fails if any emitted path has no file behind it.
+
+**JavaScript.** `application.js` is the manifest plus the five `draw_*` chart helpers;
+`dad_charts.js` holds the Chart.js plugins that supply the bands, rules and gauge
+Highcharts had built in; `events.js` and `systems.js` are per-page bootstrap. The
+`draw_*` names and argument lists are kept from the Highcharts era because the
+`.js.erb` templates call them positionally.
+
+The app has no `.coffee` files, but **`coffee-rails` cannot be removed**:
+`//= require turbolinks` pulls in `turbolinks-2.5.4`'s own `turbolinks.js.coffee`,
+and `Gemfile.lock` shows `turbolinks (2.5.4) → coffee-rails`. Removing the gem fails
+the production precompile.
+
+Two traps specific to this layer:
+
+- A call inside a jQuery options object **runs while the object is being built**.
+  `complete: $.ajax()` calls `$.ajax()` with no options; jQuery then uses
+  `ajaxSettings.url`, which is the current page, so it fires a stray XHR — and the
+  returned jqXHR is dropped as a callback, because `Callbacks.add` ignores anything
+  that is not a function. CI greps the built bundle for
+  `[A-Za-z_$]+\.ajax\(\s*\)`.
+- Comments in a `.js.erb` file are **shipped to the browser**. Use `<%# %>` for a
+  note that should stay in source; a `//` note there is part of the response and can
+  trip an assertion made against that response.
+
+**Every `id` in rendered HTML must be unique.** Browsers resolve `getElementById` and
+`#id` CSS to the *first* match, so every later element sharing an id is silently
+unaddressable. A scan of rendered HTML (not source) once found 209 duplicate ids
+across 17 pages — the nav bar's `li#active`/`li#inactive` on every page, the alert
+table's per-row ids, and 23 views re-emitting the layout's `<p id="notice">`. They
+are now classes (`.criticality-5`, `.alert-time`, `li.active`) and the layout owns
+the single `#notice`. `test/system/unique_ids_test.rb` fails on any duplicate id in
+rendered output, so this cannot regress.
+
+**Forms.** The error summary is one partial,
+`app/views/shared/_error_explanation.html.erb`, rendered as
+`render 'shared/error_explanation', record: @model`. It used to be the same 11-line
+block copy-pasted into all 14 `_form.html.erb` files, with the loop variable already
+drifted between `|msg|` and `|message|`. The heading noun comes from
+`record.model_name.human.downcase`, not a hardcoded string.
+
+**Responsive.** The layout declares `width=device-width, initial-scale=1` and
+`lang="en"`. Below 720px the nav bar tabs wrap and the alert queue stops being a
+fixed-width table. There is no hamburger menu by design — it would need JavaScript
+the app does not have. `test/system/responsive_test.rb` guards the markup these
+rules key off.
 
 ## Charting
 

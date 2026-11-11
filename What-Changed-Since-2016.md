@@ -301,6 +301,132 @@ handed to the importer was the same 2116 bytes with the same SHA-256. The record
 format (`<source-ip> <message>`) and traffic-driven rotation are unchanged, because
 `Event#event_fields` and the CI probe depend on them. See [[Development]].
 
+## Added: a browser-level test suite, and the frontend cleaned up around it
+
+Six changes, landed in order, each with its own guard. None of them changed what
+the app *does*; several changed what a reader can see, and two fixed real defects.
+
+**A suite that renders pages.** Nothing in the old suite rendered
+`app/views/layouts/application.html.erb` — not once. The nav bar is generated at
+runtime from `$_models` and filtered by each model's `hidden?`, so a model that
+fails to load at boot, or a rights change, removes a tab from every page while every
+test stays green. Same for the dashboard's `#events`, `#stats` and `#*_chart` divs:
+the dashboard JS writes into them **by id**, so renaming one blanks the landing page.
+
+`test/system/` now covers the layout, nav bar, alert queue, auth flow, search form,
+jobs screens, form errors, responsive markup and id uniqueness — 40 runs / 237
+assertions. It runs on **rack-test, not a real browser**: `ApplicationController#ssl`
+forces http → https outside development, and there is no `chromium-driver` matching
+the installed Chromium, so Selenium fails at session creation. The consequence is
+documented in [[Development]] and is worth internalising before writing a test:
+**rack-test runs no JavaScript**, so assert on the static shell the server rendered.
+
+The structural reason this gap could not be closed by accident: railties sets
+`DEFAULT_TEST_EXCLUDE` to `test/{system,dummy,fixtures}/**/*_test.rb`, so `rake test`
+— the command CI and `bin/docker-test` run — **skips `test/system`**. It needs its own
+`rake test:system` task, which both now run.
+
+**One stylesheet instead of two.** `application.css` and a stock `scaffolds.css.scss`
+both went into the same bundle. The second had never been edited since the app was
+generated — which is exactly why it still mattered: every generated `_form.html.erb`
+uses `div.field`, `div.actions`, `#error_explanation`; every show page uses `#notice`;
+`.field_with_errors` is emitted by Rails itself and appears in no view. Deleting it
+would have restyled every form. Merged, after checking mechanically over the compiled
+bundle that neither file referenced a selector the other defined — zero overlap, so
+the cascade cannot change. Verified by diffing the compiled bundle rule by rule
+against a saved baseline.
+
+**A viewport, and two layouts that could not fit a phone.** The layout emitted no
+`viewport` meta tag, so a phone rendered at a ~980px virtual width and scaled the
+result down — every width-based media query then keyed off a width the device does
+not have. `lang="en"` was missing too. Two things genuinely did not fit:
+
+| layout | required width | problem |
+|---|---|---|
+| nav bar | 19 tabs × 120px = **2280px** | `#navbar ul` set `overflow: hidden`, so tabs past the edge were not wrapped and not reachable — **clipped**. An admin saw 10 of them. |
+| alert queue | 200 + 200 + 700 + 40 = **1140px** | `display:table` with fixed `display:table-column` widths; no phone is that wide. |
+
+Below 720px the tabs now wrap and shrink and the queue stops being a fixed-width
+table. Deliberately **no hamburger menu** — that would need JavaScript the app does
+not have.
+
+**One error-summary partial.** All 14 `_form.html.erb` files carried the same 11-line
+`error_explanation` block. Normalising the model name out left **one distinct shape
+across all 14** — and the loop variable had already drifted: 8 used `|msg|`, 6 used
+`|message|`. Replaced by `app/views/shared/_error_explanation.html.erb`; **154 lines
+removed, 14 added**. The heading noun ("prohibited this *user* from being saved") was
+a hardcoded string in each copy and is now `record.model_name.human.downcase`.
+
+**Fixed: 209 duplicate `id` attributes across 17 pages.** Duplicate ids are invalid
+HTML, and browsers resolve `getElementById` and `#id` CSS to the **first** match, so
+every later element with that id is silently unaddressable. Found by scanning
+*rendered* HTML, not source:
+
+| source | duplication |
+|---|---|
+| nav bar `<li id="active">` / `<li id="inactive">` | 10–11 per page, **every page** |
+| `_alerts.html.erb` `#alert-time`, `#alert-system`, `#alert-desc`, `#alert-ack`, `#criticality-N` | 51 on `/alerts` |
+| 23 views re-emitting the layout's `<p id="notice">` | 1 per affected page |
+| `#turbokiller` (5 views), `#comment` (per-comment partial) | 1–2 per page |
+
+Repeated per-row ids became classes (`.criticality-5`, `.alert-time`, …), nav active
+state became `li.active`, and the layout now owns the single `#notice`. Duplicate ids
+in rendered output went **209 → 0** across 17 pages, with div counts, links, forms and
+normalised cell text unchanged. `test/system/unique_ids_test.rb` fails on any
+duplicate, so it cannot regress.
+
+**Fixed: `complete: $.ajax()` fired a stray XHR for the current page, in three places.**
+
+```js
+jQuery.ajax({
+        type:'GET',
+        url:'/events.js',
+        dataType: 'script',
+        complete: $.ajax()      // <-- calls $.ajax() with NO options
+        })
+```
+
+`complete:` is a property, so `$.ajax()` is **invoked while the options object is
+being built**, not registered. Two consequences, both real:
+
+1. With no options, jQuery falls back to `ajaxSettings.url` — which the built bundle
+   confirms is `url:He.href`, i.e. `document.location.href`. Each of these fetched
+   the page you were already on. On the dashboard that is a full HTML render of
+   `/events`, queries and all.
+2. jQuery's `Callbacks.add` only pushes values where `isFunction` is true. A jqXHR is
+   an object, so it was dropped: the `complete:` handler never ran and never has.
+
+Sites were `events.js.coffee`, `systems.js.coffee`, and — the one that mattered — the
+**60-second dashboard poll** at the bottom of `app/views/events/index.js.erb`, which
+fired unconditionally. Reachability was checked rather than assumed:
+`systems.js.coffee` was in fact **inert**, because its guard is `#system-gauges` and
+the only such element is commented out in `systems/show.html.erb`.
+
+The line is removed at all three sites rather than replaced — there was never a
+working callback to restore, and inventing one would change behaviour rather than fix
+it. The two `.coffee` files became plain `.js` so the app's own behaviour reads
+without a CoffeeScript step, but **`coffee-rails` itself stays**: `//= require
+turbolinks` compiles `turbolinks-2.5.4`'s own `turbolinks.js.coffee`, and
+`Gemfile.lock` shows `turbolinks (2.5.4) → coffee-rails`, so removing the gem fails
+the production precompile.
+
+Also `$("services_chart")` → `$("#services_chart")` in `systems/show.js.erb`. As
+written it was a **type selector** for a `<services_chart>` element that never exists,
+so the "Loading…" line was dead. The adjacent `draw_graph("services_chart", …)` is
+correct — it takes an id string, not a selector.
+
+The CoffeeScript→JS conversion was checked rather than asserted: the real
+sprockets-compiled output and the new JS were run under node against a stubbed jQuery
+that records every `$.ajax` call, selector touched and handler registered, across five
+DOM scenarios. In every one the intended behaviour is identical — same `hide #spinner`,
+same `bind:click`, same `each *[id*=searchload] n=1`, same intended
+`AJAX GET /events.js dataType=script`. The only difference is the stray call: 1 → 0.
+
+Two guards now hold this: `dashboard_render_test.rb` renders `/events.js` and rejects
+any no-argument `$.ajax()` and any `complete:`, and CI greps the **built bundle** for
+`[A-Za-z_$]+\.ajax\(\s*\)` — verified to match both occurrences in the old bundle
+and zero in the new one.
+
 ## Still true
 
 - Word-position tracking was dropped in 2016 and is still not back: search is a

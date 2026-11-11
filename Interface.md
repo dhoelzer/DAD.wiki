@@ -19,22 +19,50 @@ write** — a page being looked at used to issue an `UPDATE` per poll per viewer
 
 ![Dashboard](https://raw.githubusercontent.com/wiki/dhoelzer/DAD/images/dashboard.png)
 
-Six charts render, drawn by `app/views/events/index.js.erb` and refreshed every
+Seven charts render, drawn by `app/views/events/index.js.erb` and refreshed every
 60 seconds:
 
 | chart | kind | shows |
 |---|---|---|
 | `7_days_chart`, `1_day_chart`, `1_hour_chart` | gauge | total events over that window, against a mean and standard-deviation band derived from the hourly series |
-| `systems_chart`, `services_chart` | bar | events in the last 24 hours grouped by system and by service |
+| `systems_chart`, `services_chart` | pie | events in the last 24 hours grouped by system and by service |
 | `logging_rate` | longitudinal | events per hour over 7 days |
 | `insert_rate` | longitudinal | inserts per second over 24 hours |
 
-**There is no disk utilization chart.** A seventh `draw_diskspace_graph` call sits
+`draw_graph` — which is what renders `systems_chart` and `services_chart` — draws a
+**pie**, not a bar. The name predates the Chart.js rewrite and is kept because the
+`.js.erb` templates call these five `draw_*` helpers positionally; see
+[[Development]].
+
+**There is no disk utilization chart.** An eighth `draw_diskspace_graph` call sits
 commented out in that same file — `bec738c` ("Hiding disk gauge", 2015-02-28),
 with the note *"Removed for now. There is a configured alert for this."* Disk usage
 is reported by the `disk_utilization` job and controlled by the archive floor under
 Preferences; see [[Retention and Archives]]. The job's reading goes to the
 scheduler log — `journalctl -u dad-scheduler` — not to the Jobs screens.
+
+### How the dashboard stays live
+
+The refresh is a client-side poll: `app/assets/javascripts/events.js` fires the
+first `GET /events.js`, and the bottom of `app/views/events/index.js.erb` schedules
+the next one 60 seconds later. So the charts, the feed and the "Monitoring N
+systems…" line are all written by that script — with JavaScript disabled, the
+dashboard is its empty shell of `div`s.
+
+The poll used to carry `complete: $.ajax()`, which **calls** `$.ajax()` with no
+options while the options object is being built. jQuery then used
+`ajaxSettings.url` — the current page — so every poll fired a *second* request that
+re-rendered `/events` as HTML, and the `complete:` handler never ran at all, because
+jQuery drops any callback that is not a function. That is fixed; see
+[[What Changed Since 2016]].
+
+### On a phone
+
+The layout declares `width=device-width`, and below 720px the nav bar lets its tabs
+wrap and the alert queue stops being a fixed-width table. Before this the nav bar
+was 19 tabs at 120px each — 2280px — inside `overflow: hidden`, so on a phone most
+admin tabs were clipped and unreachable. There is deliberately no hamburger menu:
+that would need JavaScript the app does not have. See [[Development]].
 
 ## Search
 
