@@ -20,7 +20,7 @@ and `bin/docker-test bash` opens a shell inside it.
 development and test engine: it cannot partition `events`/`events_words`, so a
 SQLite run never exercised the shape production queries, and the adapter-conditional
 skips it caused are what made a green suite meaningless. The suite now reports
-**0 skips** — 488 unit/controller runs plus 40 system runs, 1679 assertions in
+**0 skips** — 542 unit/controller runs plus 40 system runs, 1883 assertions in
 total — and a green run means the partitioned path actually ran.
 
 ### Three suites, not one

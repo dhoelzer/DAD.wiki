@@ -107,8 +107,9 @@ These screens used to assign a bare `Model.all` and render the whole table. Two 
 them grow without bound — `sessions` through ordinary logins, and `statistics`, an
 append-only series written by the ingestion pipeline — so they eventually stopped
 rendering at all. `ApplicationController#paginate` plus the `pagination_nav`
-helper replaced it on all twelve: users, sessions, jobs, roles, rights,
-preferences, comments, exclusions, searches, displays, systems, statistics.
+helper replaced it on all thirteen: users, sessions, jobs, roles, rights,
+preferences, comments, exclusions, searches, displays, systems, statistics,
+Windows targets.
 
 `?page` is clamped at both ends: a non-numeric or non-positive value falls back to
 page 1, and a page past the last one is pulled back to it rather than rendering an
@@ -176,3 +177,33 @@ cached. See [[Search]].
 
 Systems are associated to incoming lines by `System` association rules, and drive
 the per-host statistics behind the alerting recipes.
+
+## Windows targets
+
+A `WindowsTarget` is a host DAD polls for Windows Event Log records over WinRM. The
+index shows the host, its priority band, the channels it reads, whether polling is
+enabled, when it is next due, and the status of its last poll — which is where a
+credential or channel-permission problem becomes visible. See [[Windows Events]].
+
+The row is deliberately not a `System`. A `System` is derived from an incoming
+line and describes a source of events; a `WindowsTarget` is outbound configuration
+holding a credential and naming a host this server connects to. They are different
+kinds of record with different rights attached.
+
+The show page is where the adaptive scheduling becomes legible: the band's floor
+and ceiling, the interval currently in force, the next interval, the smoothed
+events/second driving it, and the last poll's event count. That is what makes it
+possible to answer "why was this host not polled for 20 minutes" without reading
+code.
+
+Two things the forms do that are easy to miss:
+
+- The **password field is always blank on edit**, and submitting it blank leaves
+  the stored credential alone. The credential is encrypted at rest and is never
+  rendered back to a browser, so there is nothing to pre-fill.
+- **Polling on demand** ("poll now") runs a poll inline rather than queueing one,
+  so the result comes back in the page. It is the fast way to check that
+  credentials and channel selection work without waiting for a scheduled cycle.
+
+`PollingPriority` bands are listed from the Windows targets screen. A Viewer can
+read both; only an Admin can change either. See [[Access Control]].

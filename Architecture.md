@@ -65,7 +65,7 @@ not stylistic — the collector's startup recovery moves **every** file it finds
 A second writer in that directory gets its in-progress file renamed away
 mid-append. Windows events therefore arrive through separate directories,
 `Logs/Windows` and `Logs/WindowsStaging`, and are enqueued into `LogsToProcess`
-by a rename. See [[Windows Events]].
+by a rename — whichever collection path produced them. See [[Windows Events]].
 
 | unit | runs | loop |
 |---|---|---|
@@ -73,6 +73,10 @@ by a rename. See [[Windows Events]].
 | `dad-importer` | `import_syslog.rb` | one pass every 60s; purge every 12h |
 | `dad-scheduler` | `scheduler.rb` | due `Job` rows every 60s |
 | `dad-windows` | `import_windows_events.rb` | optional; tails OpenWEC output every 10s |
+
+Windows hosts polled **directly** add no unit: `poll_windows_events` is a `Job`, so
+the poller runs inside `dad-scheduler`, and it publishes to the same staging and
+queue directories the OpenWEC forwarder uses. See [[Windows Events]].
 
 The first three run as `www-data` under systemd with `Restart=always`; `dad-syslog`
 binds port 514 with `CAP_NET_BIND_SERVICE` rather than running as root, and is the

@@ -8,10 +8,33 @@ allowing by default.
 | right | controllers it unlocks |
 |---|---|
 | `Admin` | everything, including users, roles, rights, sessions, preferences, services, statistics, words, hunks |
-| `Viewer` | events, alerts, searches, systems |
+| `Viewer` | events, alerts, searches, systems, Windows targets and priority bands (read only) |
 | `Commentator` | commenting on alerts, and exclusions |
 | `Taskmaster` | the jobs screens |
 | `Detective` | displays and stored searches |
+
+## Per-action overrides
+
+`ACTION_RIGHTS` tightens specific actions past their controller's default, because
+a controller-level right is the wrong granularity when some actions carry a
+different kind of risk.
+
+| controller | action | requires |
+|---|---|---|
+| `windows_targets` | `new`, `create`, `edit`, `update`, `poll_now` | `Admin` |
+| `polling_priorities` | `edit`, `update` | `Admin` |
+| `searches` | `new`, `create`, `edit`, `update`, `destroy` | `Detective` |
+
+A Windows target row holds a domain credential and names a host this server will
+connect out to, and `poll_now` uses that credential to make the connection — so
+reading one is a Viewer action but writing or polling one is not. Widening a
+priority band loosens how often DAD looks for new events, which is likewise an
+administrative change. A Viewer can see both lists and the guarantee each band
+offers, but cannot change either.
+
+`ApplicationController.required_rights` is a class method, so the policy is
+assertable without instantiating a request — which matters for actions whose
+failure and refusal produce the same response.
 
 ## Roles
 

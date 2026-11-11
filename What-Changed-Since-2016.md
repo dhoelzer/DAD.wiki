@@ -444,6 +444,38 @@ unchanged — but two things a reader might assume do not hold:
 
 See [[Windows Events]].
 
+## Changed: DAD polls Windows hosts itself (2026-11)
+
+The first cut of Windows collection required
+[OpenWEC](https://github.com/cea-sec/openwec) installed on the Windows side and a
+fourth DAD daemon to forward what OpenWEC wrote. That put the polling cadence
+outside DAD's control and made the operator run and secure a second collector.
+
+DAD now polls the hosts itself: it runs `wevtutil` remotely over WinRM, converts
+what it reads, and queues it. The OpenWEC path is kept, because a subscription
+receives events *pushed* to it and a pull model cannot recover records for a host
+DAD cannot reach.
+
+What a reader of the older pages would not expect:
+
+- **The poller is a `Job`, not a daemon.** It runs inside `dad-scheduler`, so
+  enabling direct polling adds no unit and no container. See [[Jobs]].
+- **The polling interval is per host and adaptive**, not a single global cadence.
+  Each host has a priority band (`polling_priorities`, editable rows) and within
+  its band its interval tracks the rate it is producing. The Job's `frequency` only
+  sets how often the due-list is swept. See [[Windows Events]].
+- **A target row stores a domain credential**, encrypted at rest. That is why
+  writing a target, polling one on demand, and editing a priority band require
+  `Admin` even though reading them is a Viewer action — see [[Access Control]] —
+  and why production refuses to boot without `DAD_AR_ENCRYPTION_KEY` and
+  `DAD_AR_ENCRYPTION_SALT`. See [[Installation]].
+- **Duplicates are expected, within a 60s overlap.** `wevtutil` has no cursor, so
+  the delta boundary is a widened time window. This extends the at-least-once
+  guarantee the ingest path already had rather than introducing a new one.
+
+Nothing below the conversion step changed: the same `WindowsEvents.convert`, the
+same staging line, the same `LogsToProcess` queue, the same importer.
+
 ## Still true
 
 - Word-position tracking was dropped in 2016 and is still not back: search is a

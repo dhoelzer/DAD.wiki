@@ -28,9 +28,18 @@ seeded demonstration dataset; see [[Interface]].
 | `maintain_event_partitions` | creates next month's partitions, archives and drops expired ones (Postgres only; seeded daily) |
 | `tune_dashboard_feed` | persists the self-tuned live-feed size (seeded hourly) |
 | `prune_sessions` | reclaims login sessions whose expiry has passed (seeded hourly) |
+| `poll_windows_events` | polls every Windows host whose `next_poll_at` has arrived (seeded every 60s) |
 
-`db:seed` creates the last three. The others exist for operators who want them on a
+`db:seed` creates the last four. The others exist for operators who want them on a
 different cadence.
+
+### The Job frequency is not the polling interval
+
+For `poll_windows_events` the two are deliberately different numbers. The Job's
+`frequency` only sets how often the due-list is swept; the interval that decides
+when any *given* host is polled is computed per host from its priority band and the
+rate it is producing. So the Job runs often and cheaply, and does nothing when
+nothing is due. See [[Windows Events]].
 
 ## Failure behaviour
 

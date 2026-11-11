@@ -7,7 +7,8 @@ that let a Job row or a display filter run arbitrary Ruby are gone, SQL is
 parameterized throughout, `events`/`events_words` are range-partitioned by month
 with archive-before-drop retention, the Rails 4.2 → 8.1.4 upgrade landed, and CI
 runs the whole suite on PostgreSQL with three blocking security gates, and the
-dependency audit is clean.
+dependency audit is clean. Windows Event Log collection now polls hosts directly
+over WinRM rather than requiring OpenWEC; see [[Windows Events]].
 
 A follow-up pass closed four defects that had survived that one, each reproduced
 by a failing test first: a blank job Frequency could crash-loop the scheduler so
@@ -37,13 +38,18 @@ in production. The `Dockerfile` that shipped before it could not build at all: a
 bare `gem install` line is not a Dockerfile instruction, and the image had no
 JavaScript runtime. See [[Development]] and [[Installation]].
 
-The most recent pass added a second log **source**: DAD now ingests Windows Event
-Log events collected by [OpenWEC](https://github.com/cea-sec/openwec). They are
-converted into the record format the ingestor already accepts rather than the
-ingestor being extended to understand Windows events, so word indexing, batch
-chunking, crash checkpointing and partitioning apply to them unchanged and the
-importer itself was not touched. It runs as an optional fourth unit,
-`dad-windows`, feeding the same `LogsToProcess` queue. See [[Windows Events]].
+The most recent pass added a second log **source**: DAD ingests Windows Event Log
+events. They are converted into the record format the ingestor already accepts
+rather than the ingestor being extended to understand Windows events, so word
+indexing, batch chunking, crash checkpointing and partitioning apply to them
+unchanged and the importer itself was not touched.
+
+DAD **polls the hosts itself over WinRM** by default, which needs no extra process
+— the poller runs as a `Job` inside `dad-scheduler`, and each host's interval
+adapts to how many events it is producing. Collecting through
+[OpenWEC](https://github.com/cea-sec/openwec) remains available for hosts that
+push, and runs as an optional fourth unit, `dad-windows`. Both feed the same
+`LogsToProcess` queue. See [[Windows Events]].
 
 A final pass went to the browser-facing layer, which had never been tested: no test
 rendered the application layout at all. That suite now exists (`rake test:system`,
@@ -74,7 +80,9 @@ See [[What Changed Since 2016]] before using any older page here.
 ```
 
 Three processes, three systemd units, one database — plus an optional fourth,
-`dad-windows`, if you collect Windows events. Details in [[Architecture]].
+`dad-windows`, if you collect Windows events through OpenWEC. Polling Windows hosts
+directly adds no process; it runs inside `dad-scheduler`. Details in
+[[Architecture]].
 
 ## Where to start
 
