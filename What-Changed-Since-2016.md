@@ -314,7 +314,7 @@ test stays green. Same for the dashboard's `#events`, `#stats` and `#*_chart` di
 the dashboard JS writes into them **by id**, so renaming one blanks the landing page.
 
 `test/system/` now covers the layout, nav bar, alert queue, auth flow, search form,
-jobs screens, form errors, responsive markup and id uniqueness — 40 runs / 237
+jobs screens, form errors, responsive markup and id uniqueness — 40 runs / 247
 assertions. It runs on **rack-test, not a real browser**: `ApplicationController#ssl`
 forces http → https outside development, and there is no `chromium-driver` matching
 the installed Chromium, so Selenium fails at session creation. The consequence is
@@ -475,6 +475,40 @@ What a reader of the older pages would not expect:
 
 Nothing below the conversion step changed: the same `WindowsEvents.convert`, the
 same staging line, the same `LogsToProcess` queue, the same importer.
+
+## Added: the Windows host list can come from Active Directory (2026-11)
+
+Direct polling made `WindowsTarget` the list of machines DAD reads, but the list
+itself was still hand-maintained. DAD can now query Active Directory for computer
+objects and import the ones that are not already targets. See
+[[Active Directory Import]].
+
+What is easy to misread from the outside:
+
+- **The import is two steps, and the preview is stored in the database.** Not a
+  convenience. A `WindowsTarget` row makes this server connect *out* to `address`
+  carrying a domain credential, so an apply step that took host names from the
+  submitted form would be an SSRF primitive with a domain login attached, reached
+  through a form whose only visible affordance is unchecking boxes. The candidate
+  set is written server-side at preview time and `apply` intersects with it — it
+  can only ever subtract. A host the directory never returned cannot be imported,
+  whatever is posted.
+- **`Admin` is required to read these screens**, unlike Windows targets, where
+  reading the list is a Viewer action. The sensitive act is the enumeration: a
+  query returns the whole machine inventory of a domain. See [[Access Control]].
+- **A connection holds two credentials**, a directory bind credential and the
+  WinRM credential applied to everything it imports. The second exists because an
+  imported host without one is a target that can never poll.
+- **Machines with no recognisable Windows OS are listed but left unchecked**, and
+  counted. A filter that quietly omits them is how an operator ends up believing a
+  fleet is fully covered.
+- **Duplicate detection matches the FQDN and its first DNS label**, case-insensitively.
+  AD returns `web01.corp.example.com`; an operator typing a host by hand writes
+  `web01`. Two targets for one machine double-poll it and interleave two offset
+  states.
+
+Nothing in the ingest path changed. An imported host is an ordinary `WindowsTarget`
+and polls through the same cycle as one added by hand.
 
 ## Still true
 

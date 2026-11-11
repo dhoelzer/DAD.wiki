@@ -20,7 +20,7 @@ and `bin/docker-test bash` opens a shell inside it.
 development and test engine: it cannot partition `events`/`events_words`, so a
 SQLite run never exercised the shape production queries, and the adapter-conditional
 skips it caused are what made a green suite meaningless. The suite now reports
-**0 skips** — 542 unit/controller runs plus 40 system runs, 1883 assertions in
+**0 skips** — 581 unit/controller runs plus 40 system runs, 1969 assertions in
 total — and a green run means the partitioned path actually ran.
 
 ### Three suites, not one
@@ -294,6 +294,31 @@ Charts run on **Chart.js 4.4.7** (MIT), vendored at
 `app/assets/javascripts/dad_charts.js` (`dadBands`, `dadGauge`, `dad_enable_x_zoom`).
 Uglifier was replaced by **terser**, because UglifyJS 2.x is ES5-only and aborts on
 Chart.js's ES2015 output.
+
+## The two remote integrations sit behind seams
+
+DAD now talks to two things that are not in the test environment: a Windows host
+over WinRM, and a domain controller over LDAP. Both are wrapped so the logic that
+can actually be wrong is testable and the transport is not:
+
+| seam | what is tested against it | what is not |
+|---|---|---|
+| `WindowsPoll` | parsing recorded `wevtutil` XML, delta queries, queueing | the WinRM call itself (smoke test only) |
+| `AdQuery` | filter construction, RFC 4515 escaping, OS classification, address matching | bind and paged search against a real AD |
+
+Keep it that way. `AdQuery.run(connection, host_filter:, client:)` takes an
+optional client and defaults it to `AdQuery::LdapClient`, the one class in the file
+that touches the network. The tests pass a fake that records the filter and
+attribute list it was handed and returns canned entries, which is what makes the
+paging and escaping behaviour assertable without a domain controller — and it is
+why moving session creation out of `LdapClient` breaks those tests rather than
+quietly making them vacuous.
+
+`test/models/job_handler_test.rb` closes a related gap. A handler name in
+`JobHandler::HANDLERS` resolves its class through `constantize` at runtime, so a
+typo or a renamed file was a runtime crash on a scheduler cycle with nothing in the
+suite catching it. That test now resolves every registered handler's constants, and
+it fails if a `require` is dropped.
 
 ## Before touching the ingest path
 

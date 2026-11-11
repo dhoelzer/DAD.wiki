@@ -207,3 +207,39 @@ Two things the forms do that are easy to miss:
 
 `PollingPriority` bands are listed from the Windows targets screen. A Viewer can
 read both; only an Admin can change either. See [[Access Control]].
+
+## Active Directory connections and imports
+
+Admin-only, including reading them. See [[Access Control]].
+
+An `ActiveDirectoryConnection` is a directory DAD can query for the Windows hosts
+it should poll: host, port, bind DN and password, search base, and the priority
+band, channels and WinRM credential applied to whatever it finds. The index lists
+each connection with its `host:port`, whether a polling credential is stored, and
+the last query status. The show page spells the port out — `dc01…:636 (LDAPS)`
+versus `(StartTLS on port 389)` — rather than leaving the number to be interpreted,
+and warns in place when no polling credential is stored, because a connection
+without one imports hosts that can never poll.
+
+The import screen is deliberately two pages. The first picks a directory and
+whether to look at workstations, servers, or both. The second is the review page:
+one row per machine the directory returned that is not already a target, with its
+operating system, its class, and a **domain controller** marker. Ordinary hosts
+arrive pre-checked; hosts whose operating system DAD cannot recognise as Windows
+arrive **unchecked**, so importing one is something you opt into rather than
+something that happens because you clicked a submit button.
+
+Already-present hosts are listed for context but never rendered as a checkbox, so
+the form cannot offer to add a machine twice.
+
+Two things the screens do that are easy to miss:
+
+- Both password fields are **always blank on edit**, and submitting them blank
+  leaves the stored credential alone — same convention as the Windows target form.
+- After an import, the Windows targets screen reports what was added, what was
+  skipped, and how many addresses were **ignored because the query never returned
+  them**. That is the visible half of a boundary enforced server-side; see
+  [[Active Directory Import]].
+
+Import history hangs off the connection's show page rather than having a nav tab of
+its own. See [[Access Control]] for why.

@@ -7,7 +7,7 @@ allowing by default.
 
 | right | controllers it unlocks |
 |---|---|
-| `Admin` | everything, including users, roles, rights, sessions, preferences, services, statistics, words, hunks |
+| `Admin` | everything, including users, roles, rights, sessions, preferences, services, statistics, words, hunks, Active Directory connections and imports |
 | `Viewer` | events, alerts, searches, systems, Windows targets and priority bands (read only) |
 | `Commentator` | commenting on alerts, and exclusions |
 | `Taskmaster` | the jobs screens |
@@ -31,6 +31,24 @@ reading one is a Viewer action but writing or polling one is not. Widening a
 priority band loosens how often DAD looks for new events, which is likewise an
 administrative change. A Viewer can see both lists and the guarantee each band
 offers, but cannot change either.
+
+## Where a whole controller is stricter than its actions
+
+`active_directory_connections` and `ad_import_batches` are `Admin`-only at the
+**controller** level, so reads are gated too. That is a deliberate departure from
+`windows_targets`, where reading the list is a Viewer action: the sensitive act
+there is not saving a row, it is the enumeration. A directory query returns the
+entire machine inventory of a domain — hostname, OS version, creation date — which
+is reconnaissance-grade information about the internal network regardless of
+whether anything is imported afterwards.
+
+The same reasoning sets the nav bar, which is generated from `$_models` and
+filtered by each model's `hidden?` class method. `ActiveDirectoryConnection.hidden?`
+shows the tab to Admin only. `AdImportBatch.hidden?` hides it from everyone: a batch
+has no index of its own, and the layout links every model in `$_models` to
+`Model.constantize`, so a model with no index route renders a broken tab for every
+visitor. `PollingPriority.hidden?` hides itself for the same reason. See
+[[Active Directory Import]].
 
 `ApplicationController.required_rights` is a class method, so the policy is
 assertable without instantiating a request — which matters for actions whose

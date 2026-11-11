@@ -47,8 +47,12 @@ for the same files. One queue, one importer.
 ### Enabling it
 
 Add the hosts under **WindowsTarget** in the UI. Each needs an address, a WinRM
-username and password, a priority band, and the channels to read. Then confirm the
-poller Job exists:
+username and password, a priority band, and the channels to read. A hand-kept list
+works for a handful of machines; past that, the hosts that never get added are the
+ones nobody knows are missing, and DAD can populate the list by querying Active
+Directory instead — see [[Active Directory Import]].
+
+Then confirm the poller Job exists:
 
 ```bash
 bundle exec rails runner 'puts Job.where(script: "poll_windows_events").pluck(:name, :frequency)'
@@ -133,7 +137,9 @@ A WinRM password is a domain credential, so it is encrypted at rest by Rails'
   silently wipe it.
 - WinRM uses TLS on 5986 with the peer certificate verified against the system
   trust store. `WINDOWS_SSL_VERIFY=none` trusts an internal CA instead, and is an
-  explicit operator decision rather than a default.
+  explicit operator decision rather than a default. The same variable covers the
+  LDAPS bind used when querying Active Directory, rather than a second knob for the
+  same decision.
 
 ### Delta fetching, and the duplicate trade
 
@@ -357,3 +363,8 @@ On the pull path, start from `windows_targets.last_status` instead — see
   unreachable are only recovered if they are still in the channel at the next
   successful poll. That is the trade for not running a collector, and it is why the
   OpenWEC path is kept: a subscription receives pushes regardless.
+- **The LDAP search is not exercised in CI either.** As with the WinRM transport,
+  there is no domain controller in the test environment. Filter construction,
+  escaping, OS classification and address matching are tested against an injected
+  client; the bind and paged search against a real directory are not. See
+  [[Active Directory Import]].

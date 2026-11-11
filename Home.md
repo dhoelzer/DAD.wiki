@@ -8,7 +8,9 @@ parameterized throughout, `events`/`events_words` are range-partitioned by month
 with archive-before-drop retention, the Rails 4.2 → 8.1.4 upgrade landed, and CI
 runs the whole suite on PostgreSQL with three blocking security gates, and the
 dependency audit is clean. Windows Event Log collection now polls hosts directly
-over WinRM rather than requiring OpenWEC; see [[Windows Events]].
+over WinRM rather than requiring OpenWEC, and the Windows host list can be
+populated by querying Active Directory; see [[Windows Events]] and
+[[Active Directory Import]].
 
 A follow-up pass closed four defects that had survived that one, each reproduced
 by a failing test first: a blank job Frequency could crash-loop the scheduler so
@@ -38,7 +40,7 @@ in production. The `Dockerfile` that shipped before it could not build at all: a
 bare `gem install` line is not a Dockerfile instruction, and the image had no
 JavaScript runtime. See [[Development]] and [[Installation]].
 
-The most recent pass added a second log **source**: DAD ingests Windows Event Log
+The next pass added a second log **source**: DAD ingests Windows Event Log
 events. They are converted into the record format the ingestor already accepts
 rather than the ingestor being extended to understand Windows events, so word
 indexing, batch chunking, crash checkpointing and partitioning apply to them
@@ -51,7 +53,7 @@ adapts to how many events it is producing. Collecting through
 push, and runs as an optional fourth unit, `dad-windows`. Both feed the same
 `LogsToProcess` queue. See [[Windows Events]].
 
-A final pass went to the browser-facing layer, which had never been tested: no test
+A further pass went to the browser-facing layer, which had never been tested: no test
 rendered the application layout at all. That suite now exists (`rake test:system`,
 40 runs), and it found real defects — the app emitted **209 duplicate `id` attributes
 across 17 pages**, and `complete: $.ajax()` in three places fired a **stray request
@@ -60,6 +62,16 @@ for the page you were already on** every time it ran, including on the dashboard
 into `application.css`, the 14 copy-pasted form error summaries became one partial,
 and the layout gained a `viewport` tag so the nav bar and alert queue are usable on a
 phone. See [[Interface]] and [[Development]].
+
+The most recent pass gave that host list a source. Rather than maintaining
+`WindowsTarget` rows by hand, DAD can now **query Active Directory** for computer
+objects and import the ones that are not already targets. The import is
+preview-then-apply, and the preview is persisted server-side so the apply step can
+only ever *subtract* from what the directory returned: a target row makes DAD
+connect out to a named host carrying a domain credential, so an apply step that
+trusted submitted host names would be SSRF with a domain login attached, reached
+through a form whose only visible affordance is unchecking boxes. See
+[[Active Directory Import]].
 
 See [[What Changed Since 2016]] before using any older page here.
 
@@ -91,6 +103,7 @@ directly adds no process; it runs inside `dad-scheduler`. Details in
 | see what the UI looks like | [[Interface]] |
 | understand the system | [[Architecture]] |
 | ingest Windows events | [[Windows Events]] |
+| populate the Windows host list from AD | [[Active Directory Import]] |
 | install or upgrade it | [[Installation]] |
 | run it locally in Docker | [[Installation]] or [[Development]] |
 | write a display filter | [[Displays]] |

@@ -105,9 +105,9 @@ the connection.
 | `DAD_ADMIN_PASSWORD` | **yes** to seed | `db/seeds.rb` | Seeding raises rather than creating a well-known default account. |
 | `DAD_EVENT_RETENTION_DAYS` | no | `EventPartitioning` | Postgres only. Days of event history retention keeps. **Default 365.** `0` or negative keeps every partition. A floor, not an exact age. |
 | `DAD_OFFLINE_STORAGE_DIR` | no | `EventPartitionBackup` | Where a month's CSV archive is written before its partition is dropped. Default `offline_storage` under the app root; the systemd units set `/var/DAD/offline_storage`. |
-| `DAD_AR_ENCRYPTION_KEY` | **yes** (production) | `WindowsTarget` | Active Record encryption key for stored WinRM passwords. 32 bytes, hex. Production **refuses to boot** without it rather than falling back to plaintext. See [[Windows Events]]. |
-| `DAD_AR_ENCRYPTION_SALT` | **yes** (production) | `WindowsTarget` | Key-derivation salt for the same. Rails 8.1 requires it whenever encryption is configured. |
-| `WINDOWS_SSL_VERIFY` | no | `WindowsPoll` | `none` trusts an internal CA's WinRM certificate instead of verifying against the system trust store. Set it deliberately; the default verifies. |
+| `DAD_AR_ENCRYPTION_KEY` | **yes** (production) | `WindowsTarget`, `ActiveDirectoryConnection` | Active Record encryption key for stored WinRM and LDAP bind passwords. 32 bytes, hex. Production **refuses to boot** without it rather than falling back to plaintext. See [[Windows Events]] and [[Active Directory Import]]. |
+| `DAD_AR_ENCRYPTION_SALT` | **yes** (production) | `WindowsTarget`, `ActiveDirectoryConnection` | Key-derivation salt for the same. Rails 8.1 requires it whenever encryption is configured. |
+| `WINDOWS_SSL_VERIFY` | no | `WindowsPoll`, `AdQuery` | `none` trusts an internal CA's WinRM or LDAPS certificate instead of verifying against the system trust store. Set it deliberately; the default verifies. One variable covers both, rather than a second knob for the same decision. |
 | `DAD_SYSLOG_DEBUG` | no | `syslog_collector` | Echoes every received message to the journal. Set in a drop-in when you need to confirm the collector is receiving anything. |
 | `DAD_SYSLOG_PORT` | no | `syslog_collector` | UDP port to bind. Default **514**, which is privileged and needs `CAP_NET_BIND_SERVICE` (the unit grants it). Raising it is how the test suite runs the collector without root. |
 | `DAD_SYSLOG_STAGING` / `DAD_SYSLOG_PROCESSING` | no | `syslog_collector` | Where it writes and where it rotates into. Defaults are the production paths, `/var/DAD/Logs/LogStaging` and `/var/DAD/Logs/LogsToProcess`. **Only override these in a test environment**: `import_syslog.rb` reads `Logs/LogsToProcess` relative to its own working directory, so pointing the collector elsewhere silently disconnects the pipeline. |
@@ -154,17 +154,19 @@ not payloads signed with the key. See [[Access Control]].
 
 ## The Windows credential keys
 
-`DAD_AR_ENCRYPTION_KEY` and `DAD_AR_ENCRYPTION_SALT` encrypt the WinRM passwords
-stored on Windows targets. Generate both once, into both env files:
+`DAD_AR_ENCRYPTION_KEY` and `DAD_AR_ENCRYPTION_SALT` encrypt the credentials
+stored on Windows targets and on Active Directory connections: the WinRM
+passwords, the directory bind password, and the polling credential an import
+applies. Generate both once, into both env files:
 
 ```bash
 bundle exec rails runner 'puts SecureRandom.hex(32); puts SecureRandom.hex(32)'
 ```
 
 Unlike `SECRET_KEY_BASE`, **rotating these makes every stored Windows credential
-unreadable** — there is no re-derivation path, so each host's password has to be
-re-entered in the UI afterwards. They are deliberately not in
-`bin/rotate_secret_key_base`.
+unreadable** — there is no re-derivation path, so each host's password, and each
+directory's two passwords, have to be re-entered in the UI afterwards. They are
+deliberately not in `bin/rotate_secret_key_base`.
 
 Production refuses to boot without them rather than falling back to storing
 credentials in the clear. Development and test carry committed values, which are
