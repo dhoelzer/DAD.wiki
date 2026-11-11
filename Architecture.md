@@ -59,15 +59,22 @@ Two consequences that read as bugs when you are watching a quiet system:
   OOM kills, and power loss, which a shutdown handler cannot.
 
 The `Logs/` directory is the handoff: the collector writes it, the importer
-consumes it, and nothing else should touch it.
+consumes it, and nothing else should touch it. That constraint is load-bearing,
+not stylistic — the collector's startup recovery moves **every** file it finds in
+`LogStaging` into `LogsToProcess`, on the assumption it is the only writer there.
+A second writer in that directory gets its in-progress file renamed away
+mid-append. Windows events therefore arrive through separate directories,
+`Logs/Windows` and `Logs/WindowsStaging`, and are enqueued into `LogsToProcess`
+by a rename. See [[Windows Events]].
 
 | unit | runs | loop |
 |---|---|---|
 | `dad-syslog` | `syslog_collector` (Rust) | rotates the staging file every 60s |
 | `dad-importer` | `import_syslog.rb` | one pass every 60s; purge every 12h |
 | `dad-scheduler` | `scheduler.rb` | due `Job` rows every 60s |
+| `dad-windows` | `import_windows_events.rb` | optional; tails OpenWEC output every 10s |
 
-All three run as `www-data` under systemd with `Restart=always`; `dad-syslog`
+The first three run as `www-data` under systemd with `Restart=always`; `dad-syslog`
 binds port 514 with `CAP_NET_BIND_SERVICE` rather than running as root, and is the
 only unit with no `EnvironmentFile` — the collector has no business holding
 database credentials. See `systemd/README.md` in the repo.

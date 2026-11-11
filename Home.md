@@ -37,6 +37,14 @@ in production. The `Dockerfile` that shipped before it could not build at all: a
 bare `gem install` line is not a Dockerfile instruction, and the image had no
 JavaScript runtime. See [[Development]] and [[Installation]].
 
+The most recent pass added a second log **source**: DAD now ingests Windows Event
+Log events collected by [OpenWEC](https://github.com/cea-sec/openwec). They are
+converted into the record format the ingestor already accepts rather than the
+ingestor being extended to understand Windows events, so word indexing, batch
+chunking, crash checkpointing and partitioning apply to them unchanged and the
+importer itself was not touched. It runs as an optional fourth unit,
+`dad-windows`, feeding the same `LogsToProcess` queue. See [[Windows Events]].
+
 A final pass went to the browser-facing layer, which had never been tested: no test
 rendered the application layout at all. That suite now exists (`rake test:system`,
 40 runs), and it found real defects — the app emitted **209 duplicate `id` attributes
@@ -65,7 +73,8 @@ See [[What Changed Since 2016]] before using any older page here.
                      scheduler.rb (dad-scheduler)      runs due Job rows
 ```
 
-Three processes, three systemd units, one database. Details in [[Architecture]].
+Three processes, three systemd units, one database — plus an optional fourth,
+`dad-windows`, if you collect Windows events. Details in [[Architecture]].
 
 ## Where to start
 
@@ -73,6 +82,7 @@ Three processes, three systemd units, one database. Details in [[Architecture]].
 |---|---|
 | see what the UI looks like | [[Interface]] |
 | understand the system | [[Architecture]] |
+| ingest Windows events | [[Windows Events]] |
 | install or upgrade it | [[Installation]] |
 | run it locally in Docker | [[Installation]] or [[Development]] |
 | write a display filter | [[Displays]] |

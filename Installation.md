@@ -5,8 +5,11 @@
 - **PostgreSQL 17** for every environment — production, development and test.
   SQLite is not supported: it cannot partition `events`/`events_words`, so a
   SQLite suite never exercises the shape production queries. See [[Development]].
-- Apache + Phusion Passenger for the web UI, if you deploy by hand. The three
-  units under `systemd/` are the process supervisor.
+- Apache + Phusion Passenger for the web UI, if you deploy by hand. The units
+  under `systemd/` are the process supervisor.
+- **[OpenWEC](https://github.com/cea-sec/openwec)**, only if you want Windows
+  Event Log events. It runs on Windows and is not part of this stack; DAD just
+  reads the file it writes. See [[Windows Events]].
 - **Rust** (`rustc` + `cargo`) to build the syslog collector. It is a
   zero-dependency crate, so the distro packages are enough; build it into
   `/usr/local/bin` with `cargo build --release`. The Docker image needs nothing
@@ -34,11 +37,19 @@ docker compose exec db psql -U dad dad_development
 docker compose down -v             # discard the database too
 ```
 
-This is the **development and test path**. Production deploys through the three
-units under `systemd/` plus Apache/Passenger, described below, because that is
-what serves the app over TLS. The container split mirrors those units one-for-one
+This is the **development and test path**. Production deploys through the units
+under `systemd/` plus Apache/Passenger, described below, because that is what
+serves the app over TLS. The container split mirrors those units one-for-one
 — `db`, `migrate`, `web`, `importer`, `scheduler`, `syslog` — so the topology is
 the same one production runs.
+
+A seventh service, `windows`, sits behind a Compose profile because it needs an
+OpenWEC installation this stack does not provide. It will not start under a plain
+`docker compose up`:
+
+```bash
+docker compose --profile windows up -d
+```
 
 Gotchas and the reasoning behind each choice are on [[Development]].
 
@@ -98,6 +109,11 @@ the connection.
 | `DAD_SYSLOG_PORT` | no | `syslog_collector` | UDP port to bind. Default **514**, which is privileged and needs `CAP_NET_BIND_SERVICE` (the unit grants it). Raising it is how the test suite runs the collector without root. |
 | `DAD_SYSLOG_STAGING` / `DAD_SYSLOG_PROCESSING` | no | `syslog_collector` | Where it writes and where it rotates into. Defaults are the production paths, `/var/DAD/Logs/LogStaging` and `/var/DAD/Logs/LogsToProcess`. **Only override these in a test environment**: `import_syslog.rb` reads `Logs/LogsToProcess` relative to its own working directory, so pointing the collector elsewhere silently disconnects the pipeline. |
 | `DAD_SYSLOG_ROTATE_SECS` | no | `syslog_collector` | Rotation interval. Default **60**. Shortened only by the integration tests; there is no reason to change it in production. |
+| `WINDOWS_INPUT` | no | `import_windows_events.rb` | The file OpenWEC's Files driver writes. Default `Logs/Windows/openwec.log`. **Must not be under `Logs/LogStaging`** — that directory belongs to `syslog_collector`, which moves every file it finds there into `LogsToProcess` at startup. See [[Windows Events]]. |
+| `WINDOWS_STAGING` | no | `import_windows_events.rb` | Where converted lines are buffered before publishing. Default `Logs/WindowsStaging`. Must differ from both `WINDOWS_QUEUE` and `LogStaging`, for the same reason. |
+| `WINDOWS_QUEUE` | no | `import_windows_events.rb` | The queue `dad-importer` polls. Default `Logs/LogsToProcess`. Override only in tests: the importer reads that path relative to its own working directory. |
+| `WINDOWS_MAX_LINES` | no | `import_windows_events.rb` | Lines per published queue file. Default **5000**. |
+| `WINDOWS_POLL_INTERVAL` | no | `import_windows_events.rb` | Seconds between input scans. Default **10**. |
 
 ## Where the secrets live
 

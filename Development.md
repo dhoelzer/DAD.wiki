@@ -20,7 +20,7 @@ and `bin/docker-test bash` opens a shell inside it.
 development and test engine: it cannot partition `events`/`events_words`, so a
 SQLite run never exercised the shape production queries, and the adapter-conditional
 skips it caused are what made a green suite meaningless. The suite now reports
-**0 skips** — 438 unit/controller runs plus 40 system runs, 1505 assertions in
+**0 skips** — 488 unit/controller runs plus 40 system runs, 1679 assertions in
 total — and a green run means the partitioned path actually ran.
 
 ### Three suites, not one
@@ -142,6 +142,14 @@ emitted returns 200, and that a UDP packet sent to `syslog`:514 ends up as a row
 in `events`. That last one is the only automated end-to-end test of the collector
 through the importer — no Ruby-level job would notice it failing to start. The
 `collector` job covers its unit and integration tests, which `docker` does not run.
+
+The same job also boots the `windows` profile and drives the Windows path end to
+end: it copies a fixture in as `openwec.log`, then asserts a row reaches
+`events` joined to the expected `systems` row. Keying on the fixture's
+`EventRecordID` rather than editing it to carry a probe marker keeps the fixture
+looking like real upstream output. Without this leg, a compose service that could
+not start or a forwarder that could not find its input would have shipped
+unnoticed — the same gap the syslog assertion exists for. See [[Windows Events]].
 
 Two details that cost a debugging cycle each:
 

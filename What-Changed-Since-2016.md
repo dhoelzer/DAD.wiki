@@ -427,6 +427,23 @@ any no-argument `$.ajax()` and any `complete:`, and CI greps the **built bundle*
 `[A-Za-z_$]+\.ajax\(\s*\)` — verified to match both occurrences in the old bundle
 and zero in the new one.
 
+## Windows events are a new source (2026-11)
+
+Pages here describe DAD as syslog-only. It no longer is: Windows Event Log events
+collected by OpenWEC can be ingested. They are converted into the same staging
+record format, so everything on [[Architecture]] and [[Search]] applies to them
+unchanged — but two things a reader might assume do not hold:
+
+- A Windows event's `Service` is a Windows **provider name**
+  (`Microsoft-Windows-Security-Auditing`), not a daemon name. Filters written
+  against syslog daemon names will not match it.
+- Fields land as `key=value` pairs inside `hunks` (`eventid=4688`,
+  `data_targetusername=jsmith`), not as the space-separated positional fields a
+  syslog line has. `Event#event_fields` still splits on whitespace, so `=` reads
+  as a separator between two indexed words.
+
+See [[Windows Events]].
+
 ## Still true
 
 - Word-position tracking was dropped in 2016 and is still not back: search is a
