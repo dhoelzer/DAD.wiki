@@ -12,7 +12,7 @@ seeded demonstration dataset; see [[Interface]].
 
 > **This replaced the 2015 design.** `Job#script` used to hold arbitrary Ruby that
 > `scheduler.rb` ran through `eval`, as whatever user the scheduler ran as — root
-> under the old `provision.sh`. The recipe pages on this wiki were written against
+> under the previous deployment scripts. The recipe pages on this wiki were written against
 > that design. See [[What Changed Since 2016]].
 
 ## The registered operations
@@ -53,8 +53,12 @@ So now:
 - `Job` validates `frequency` as a positive integer, and the form cannot save a
   blank or non-positive one.
 - The column defaults to 3600, and migration `20261108000001` rewrites any
-  existing nil/zero/negative row to 3600 before adding a `CHECK` (Postgres only —
-  SQLite cannot `ALTER TABLE ADD CONSTRAINT`).
+  existing nil/zero/negative row to 3600 before adding a `CHECK`. The `CHECK` is
+  applied only on a PostgreSQL connection — the migration guards on
+  `adapter_name`, because the constraint is added with `ALTER TABLE ADD CONSTRAINT`
+  and an existing database loaded from the portable `db/schema.rb` dump has no such
+  constraint to re-add. Model validation is the application-level enforcement either
+  way.
 - If a row still has no usable interval, `JobScheduler.reschedule` **disarms** it:
   `next_run` goes NULL, which the `next_run < ?` predicate never matches, plus a
   Critical alert. It stops being selected instead of alerting once a minute

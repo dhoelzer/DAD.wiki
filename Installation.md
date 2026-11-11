@@ -2,27 +2,17 @@
 
 - Ruby **3.3.8** (`.ruby-version`)
 - Rails **8.1** (installed via Bundler; Bundler 2.6.7 per `Gemfile.lock`)
-- **PostgreSQL** for production. Development and test can use SQLite, in which
-  case the test suite needs no database server.
-- Apache + Phusion Passenger for the web UI (what `provision.sh` configures).
+- **PostgreSQL 17** for every environment — production, development and test.
+  SQLite is not supported: it cannot partition `events`/`events_words`, so a
+  SQLite suite never exercises the shape production queries. See [[Development]].
+- Apache + Phusion Passenger for the web UI, if you deploy by hand. The three
+  units under `systemd/` are the process supervisor.
 - **Rust** (`rustc` + `cargo`) to build the syslog collector. It is a
-  zero-dependency crate, so the distro packages are enough; `provision.sh`
-  installs them and builds the collector into `/usr/local/bin`. The Docker image
-  needs nothing from you — it builds the collector in its own stage.
+  zero-dependency crate, so the distro packages are enough; build it into
+  `/usr/local/bin` with `cargo build --release`. The Docker image needs nothing
+  from you — it builds the collector in its own stage.
 - **Docker + Compose**, if you want the whole stack or the test suite against
   PostgreSQL without installing any of the above. See [[Development]].
-
-## The quick way (Vagrant)
-
-```bash
-vagrant up
-```
-
-`provision.sh` installs the packages, generates secrets, configures Apache +
-Passenger, migrates, seeds, installs the three systemd units, and starts
-everything. It is safe to re-run. The box is then reachable at `192.168.155.15`
-(self-signed certificate), with the admin username and password printed at the end
-of provisioning and stored in `/etc/DAD/environment`.
 
 ## The Docker way
 
@@ -44,31 +34,45 @@ docker compose exec db psql -U dad dad_development
 docker compose down -v             # discard the database too
 ```
 
-This is the **development and test path**. Production still deploys through
-`provision.sh` + systemd + Apache/Passenger, described below, because that is what
-serves the app over TLS with the three units under `systemd/`. The container split
-mirrors those units one-for-one — `db`, `migrate`, `web`, `importer`, `scheduler`,
-`syslog` — so the topology is the same one production runs.
+This is the **development and test path**. Production deploys through the three
+units under `systemd/` plus Apache/Passenger, described below, because that is
+what serves the app over TLS. The container split mirrors those units one-for-one
+— `db`, `migrate`, `web`, `importer`, `scheduler`, `syslog` — so the topology is
+the same one production runs.
 
 Gotchas and the reasoning behind each choice are on [[Development]].
 
 ## The manual way
 
+You need a PostgreSQL cluster reachable by the app in every environment.
+
 ```bash
 bundle install
 
-# development / test use SQLite and need no configuration
-bundle exec rake db:migrate
+# development
+createuser dad && createdb -O dad dad_development
+export DATABASE_URL=postgres://dad:dad@127.0.0.1:5432/dad_development
+bundle exec rake db:migrate_from_scratch
+
+# test
+createdb -O dad dad_test
+export DATABASE_URL=postgres://dad:dad@127.0.0.1:5432/dad_test
+bundle exec rake db:migrate_from_scratch
 bundle exec rake test
 
 # production
 export SECRET_KEY_BASE=$(openssl rand -hex 64)
 export DAD_DB_USER=... DAD_DB_PASSWORD=... DAD_DB_NAME=events_prod DAD_DB_HOST=127.0.0.1
 export DAD_ADMIN_PASSWORD=$(openssl rand -hex 12)
-bundle exec rake db:migrate RAILS_ENV=production
+bundle exec rake db:migrate_from_scratch RAILS_ENV=production
 bundle exec rake db:seed RAILS_ENV=production
 bundle exec rake assets:precompile RAILS_ENV=production
 ```
+
+Use `db:migrate_from_scratch`, not `db:migrate`, on an empty database: the
+committed `db/schema.rb` is a portable dump that cannot express `PARTITION BY`,
+and `db:migrate` loads that dump and skips `db/migrate` entirely, so the
+partitioned shape is never built. See [[Development]].
 
 `db:seed` is idempotent — it creates the five rights, the two roles, and the admin
 user, and re-running it changes nothing. It deliberately does **not** reset an
@@ -89,7 +93,7 @@ the connection.
 | `DAD_ADMIN_USER` | no | `db/seeds.rb` | Defaults to `admin`. |
 | `DAD_ADMIN_PASSWORD` | **yes** to seed | `db/seeds.rb` | Seeding raises rather than creating a well-known default account. |
 | `DAD_EVENT_RETENTION_DAYS` | no | `EventPartitioning` | Postgres only. Days of event history retention keeps. **Default 365.** `0` or negative keeps every partition. A floor, not an exact age. |
-| `DAD_OFFLINE_STORAGE_DIR` | no | `EventPartitionBackup` | Where a month's CSV archive is written before its partition is dropped. Default `offline_storage` under the app root; `provision.sh` sets `/var/DAD/offline_storage`. |
+| `DAD_OFFLINE_STORAGE_DIR` | no | `EventPartitionBackup` | Where a month's CSV archive is written before its partition is dropped. Default `offline_storage` under the app root; the systemd units set `/var/DAD/offline_storage`. |
 | `DAD_SYSLOG_DEBUG` | no | `syslog_collector` | Echoes every received message to the journal. Set in a drop-in when you need to confirm the collector is receiving anything. |
 | `DAD_SYSLOG_PORT` | no | `syslog_collector` | UDP port to bind. Default **514**, which is privileged and needs `CAP_NET_BIND_SERVICE` (the unit grants it). Raising it is how the test suite runs the collector without root. |
 | `DAD_SYSLOG_STAGING` / `DAD_SYSLOG_PROCESSING` | no | `syslog_collector` | Where it writes and where it rotates into. Defaults are the production paths, `/var/DAD/Logs/LogStaging` and `/var/DAD/Logs/LogsToProcess`. **Only override these in a test environment**: `import_syslog.rb` reads `Logs/LogsToProcess` relative to its own working directory, so pointing the collector elsewhere silently disconnects the pipeline. |
@@ -97,8 +101,8 @@ the connection.
 
 ## Where the secrets live
 
-`provision.sh` generates the passwords and signing key once and writes them to two
-root-owned files, mode `0600`, never committed:
+Keep the passwords and signing key in two root-owned files, mode `0600`, never
+committed:
 
 - `/etc/DAD/environment` — shell form (`export KEY=value`)
 - `/etc/DAD/environment.d/dad.conf` — systemd form (`KEY=value`), read by the
@@ -109,13 +113,14 @@ the `export`-style file makes systemd parse the literal string
 `export SECRET_KEY_BASE` as a variable name, so every value arrives empty and
 Rails boots with a nil `secret_key_base`. If you add a variable, add it to both.
 
-Re-running `provision.sh` reuses existing values, so re-provisioning does not
-invalidate sessions or rotate the database password out from under the app.
+Generate each value **once** and keep it. Re-drawing the signing key on every
+deploy invalidates nothing about login (sessions are database rows) but does
+invalidate every CSRF token in flight, and re-drawing the database password
+mid-deploy stops the app connecting at all.
 
 ## Rotating the signing key
 
-`provision.sh` only generates secrets on first run, so use the separate script on
-a host that is already provisioned:
+Use the separate script rather than editing the files by hand:
 
 ```bash
 sudo bin/rotate_secret_key_base

@@ -19,14 +19,17 @@ a floor, not an exact age — a partition is dropped only once its whole month i
 past the cutoff, so rows can survive up to a month longer. Set it to `0` to keep
 everything.
 
-On SQLite there is no partitioning, so none of this applies; the job reports
-`event partitioning is Postgres-only; nothing to do`.
+Every entry point checks the schema shape before acting. On a database where the
+partitioned shape was never built — one prepared with plain `db:migrate`, which
+loads the committed `db/schema.rb` dump rather than replaying `db/migrate` — the job
+reports `event partitioning is Postgres-only; nothing to do` instead of raising, so
+a stray Job row cannot crash the scheduler.
 
 ## A month is only dropped once it has been archived
 
 Before any drop, `EventPartitionBackup` writes the partition to a CSV under
-`DAD_OFFLINE_STORAGE_DIR` (default `offline_storage` under the app root;
-`provision.sh` uses `/var/DAD/offline_storage`, mode `0700`, owned by the service
+`DAD_OFFLINE_STORAGE_DIR` (default `offline_storage` under the app root; the
+systemd units use `/var/DAD/offline_storage`, mode `0700`, owned by the service
 user). If the archive does not complete, the partition is **kept** and the next run
 retries. That is the whole safety property: retention cannot destroy the only copy
 of a month's rows.

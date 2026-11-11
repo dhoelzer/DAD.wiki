@@ -97,12 +97,17 @@ position data.
 On PostgreSQL, `events` and `events_words` are range-partitioned by month
 (`events_pYYYYMM`), which is what makes retention cheap: dropping a month is a
 `DROP TABLE` on its partition rather than a `DELETE` that rewrites every index.
-Development and test run on SQLite, where there is no partitioning at all.
+PostgreSQL is the engine in every environment — development, test and production.
+SQLite was dropped as a development and test engine precisely because it has no
+partitioning at all, so a SQLite run never exercised the shape production queries.
+See [[Development]].
 
-Raw SQL in this codebase must work on **both** engines. Queries are written with
-SQLite `?` placeholders and routed through `SqlPlaceholders.query`, which rewrites
-them to `$1, $2, …` on Postgres. `extract()` is Postgres-only, so the dashboard
-buckets hours with `substr(cast(<ts> as text),1,13)` instead.
+Raw SQL is written with `?` placeholders and routed through `SqlPlaceholders.query`,
+which rewrites them to `$1, $2, …`. That translation layer is not multi-engine
+support: it is the single seam where the placeholder form Rails documents becomes
+the form PostgreSQL wants, and it is the seam through which the worst bug in the
+project's history shipped. `extract()` is avoided in favour of
+`substr(cast(<ts> as text),1,13)` for the dashboard's hourly buckets.
 
 ## Ingest guarantees
 
@@ -126,7 +131,7 @@ to do permanently.
 ### Batching
 
 A flush writes its batch as multi-row `INSERT`s, chunked to whatever the database
-allows in bind parameters per statement (32,766 on SQLite, 65,535 on Postgres),
+allows in bind parameters per statement (65,535 on PostgreSQL),
 with all chunks committed in **one** transaction. So a batch is still
 all-or-nothing: a failure part-way through leaves no `events_words` row pointing
 at an event that was never written.

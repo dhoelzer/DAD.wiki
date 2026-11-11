@@ -83,9 +83,9 @@ it does not lock the tables the web tier writes to.
 
 The 2016 Home page warned that event text had single quotes doubled because the
 inserts were not bound queries. That is gone. All SQL is parameterized
-(`exec_query(sql, name, binds)`, routed through `SqlPlaceholders.query` so the
-same `?` placeholders work on SQLite and Postgres). Event text is stored at full
-fidelity.
+(`exec_query(sql, name, binds)`, routed through `SqlPlaceholders.query`, which
+rewrites the `?` placeholders Rails' API uses into the `$N` form PostgreSQL wants).
+Event text is stored at full fidelity.
 
 ## Corrected: what `secret_key_base` actually protects
 
@@ -116,9 +116,9 @@ assumes — and 5.1% of insert time.
 
 Nothing reads the join table by time alone: search always restricts on `word_id`,
 retention drops whole partitions rather than `DELETE`ing by timestamp, and the
-word admin screens never touch it. Confirmed rather than reasoned: SQLite's
-`EXPLAIN QUERY PLAN` never selected it, and on Postgres the partition child's
-composite index recorded `idx_scan=2` while it recorded `idx_scan=0`.
+word admin screens never touch it. Confirmed rather than reasoned: `EXPLAIN` never
+selected a plan through it, and on Postgres the partition child's composite index
+recorded `idx_scan=2` while it recorded `idx_scan=0`.
 
 Two numbers that had been quoted for it did not survive re-measurement. It was
 recorded as making search 2.3–185× faster: true when that was written, before the
@@ -149,8 +149,8 @@ then-current `master` first.
 **A production-sized batch was rejected by the database.** Each flush built one
 multi-row `INSERT` per table with no cap on rows. `events_words` takes three
 columns and gets roughly sixteen index rows per event, so the production default
-batch of 2000 events needs on the order of 96,000 bind parameters, against
-per-statement ceilings of 32,766 (SQLite) and 65,535 (Postgres). Past the ceiling
+batch of 2000 events needs on the order of 96,000 bind parameters, against a
+per-statement ceiling of 65,535. Past the ceiling
 the adapter raises `too many SQL variables` — a hard failure, not a slowdown. The
 suite could not see it because `DEFAULT_BULK_INSERT_SIZE` is 1 in development and
 test, so in-process tests flush one event at a time. Batches are now chunked at
@@ -209,13 +209,14 @@ The repo ships `Dockerfile`, `docker-compose.yml`, `docker-compose.db-port.yml`,
 `.dockerignore` and `bin/docker-test`. One image; one container per long-lived
 process — `db` (PostgreSQL 17), `migrate` (one-shot), `web`, `importer`,
 `scheduler`, `syslog` — matching the three systemd units rather than supervising
-everything in one container. Production deployment is unchanged: `provision.sh` +
-systemd + Apache/Passenger.
+everything in one container. Production deployment is the three units under
+`systemd/` plus Apache/Passenger.
 
 `bin/docker-test` runs minitest and cucumber against the Compose database and then
-makes the same schema-shape and `INVALID`-index assertions the CI `postgres` job
-makes. It is now the preferred way to run the suite, because the SQLite path skips
-33 tests that the production engine needs exercised.
+makes the same schema-shape and `INVALID`-index assertions the CI `test` job makes.
+It is now the preferred way to run the suite. At the time it landed, the SQLite path
+still skipped 33 tests the production engine needed exercised; that gap is now closed
+outright, see "Removed: SQLite as the development and test engine" below.
 
 Two things worth knowing, both of which used to be invisible:
 
@@ -234,13 +235,53 @@ Two things worth knowing, both of which used to be invisible:
   `WorkingDirectory=/var/DAD`, and nothing validates it. The image therefore uses
   `WORKDIR /var/DAD`. See [[Development]].
 
+## Removed: SQLite as the development and test engine
+
+PostgreSQL is now the only engine, in development, test and production. The
+`sqlite3` gem is gone from the `Gemfile`, `config/database.yml` uses the
+postgresql adapter everywhere, and CI's separate SQLite and Postgres jobs
+collapsed into one `test` job against a `postgres:17` service.
+
+This is the completion of a line of work rather than a new preference. The
+engine split is what produced the worst bug in the project's history: raw SQL
+written in the form SQLite accepts, rejected outright by Postgres, production
+unable to insert a single event while every CI job stayed green. Running the
+suite on the real engine made that visible; removing the other engine makes it
+impossible. Concretely:
+
+- **The suite reports 0 skips.** It used to be 32 skips on SQLite and 3 on
+  Postgres, with three more tests defined only on Postgres. Adapter-conditional
+  skips are exactly how a green run stopped meaning anything.
+- `Vagrantfile` and `provision.sh` are deleted. They were the other half of the
+  same split — `provision.sh` installed the `sqlite3` package and was the only
+  thing that generated the secrets the documentation described. The systemd units
+  remain the deployment path and now document their own secret setup. The CI
+  `provisioning` job became `systemd`.
+- `test/support/scratch_database.rb` and `test/support/query_plan.rb` centralise
+  what four test files had each open-coded. See [[Development]].
+
+Two things that read like dead SQLite support and are not:
+`Event.approximate_count`'s fallback to an exact `COUNT(*)` — the
+`pg_stat_user_tables` sum over `events_p*` comes back NULL on any Postgres install
+whose partitioned shape was never built, which is a real state reachable by running
+plain `db:migrate` — and `EventPartitioning`'s `supported?` guard, which keeps a
+`Job` row against a non-partitioned database from alerting once a cycle forever.
+Neither is a second engine; both handle an unpartitioned PostgreSQL install. The
+`approximate_count` fallback had no test and now has one
+(`test/models/event_count_fallback_test.rb`); removing either as "dead SQLite
+support" would turn a loud failure into a silently wrong number.
+
+`SqlPlaceholders.query` also stays. It is not multi-engine support; it is the one
+place that turns the `?`-and-binds form Rails documents into the `$N` form
+PostgreSQL wants.
+
 ## Changed: the syslog collector is Rust, not Perl
 
 `syslog.pl` is deleted. `syslog_collector/` is a zero-dependency Rust crate (std
 only) that speaks the same UDP/514 protocol and writes the same staging records.
 The Docker image builds it in a separate stage, so the runtime image no longer
-installs `perl` at all; `provision.sh` installs `rustc`/`cargo` and builds it into
-`/usr/local/bin`, where the `dad-syslog` unit now points.
+installs `perl` at all. On a host, build it with `cargo build --release` and install
+it into `/usr/local/bin`, where the `dad-syslog` unit points.
 
 The rewrite was a chance to measure the collector rather than read it, and three
 measurements turned out to be **data loss**, now fixed:

@@ -6,8 +6,8 @@ licensed. The 2026 review-and-hardening pass is complete: the two `eval` sinks
 that let a Job row or a display filter run arbitrary Ruby are gone, SQL is
 parameterized throughout, `events`/`events_words` are range-partitioned by month
 with archive-before-drop retention, the Rails 4.2 → 8.1.4 upgrade landed, and CI
-runs the whole suite on both SQLite and Postgres with three blocking security
-gates, and the dependency audit is clean.
+runs the whole suite on PostgreSQL with three blocking security gates, and the
+dependency audit is clean.
 
 A follow-up pass closed four defects that had survived that one, each reproduced
 by a failing test first: a blank job Frequency could crash-loop the scheduler so
@@ -30,10 +30,12 @@ same index rows, so search is untouched. See [[Architecture]].
 
 The project now also runs as a Docker Compose stack — the application in its own
 containers, PostgreSQL in a separate one — and `bin/docker-test` runs the whole
-suite against that PostgreSQL rather than SQLite, which is the engine production
-uses. The `Dockerfile` that shipped before it could not build at all: a bare
-`gem install` line is not a Dockerfile instruction, and the image had no JavaScript
-runtime. See [[Development]] and [[Installation]].
+suite against that PostgreSQL. PostgreSQL is now the only engine the app runs
+anywhere: SQLite has been removed from development and test as well, because the
+split between engines is what let a query that worked in the suite fail outright
+in production. The `Dockerfile` that shipped before it could not build at all: a
+bare `gem install` line is not a Dockerfile instruction, and the image had no
+JavaScript runtime. See [[Development]] and [[Installation]].
 
 See [[What Changed Since 2016]] before using any older page here.
 

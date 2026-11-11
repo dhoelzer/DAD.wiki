@@ -2,29 +2,46 @@
 
 ```bash
 bin/docker-test                # both suites on PostgreSQL, in Docker — preferred
-bundle exec rake test          # unit + controller tests on SQLite, no server needed
-bundle exec cucumber           # feature tests on SQLite
+bundle exec rake test          # needs a PostgreSQL cluster and DATABASE_URL
+bundle exec cucumber           # needs a PostgreSQL cluster and DATABASE_URL
 bundle exec brakeman -q        # static analysis, must report 0 warnings
 bundle exec bundle-audit check # dependency CVEs
 ```
 
 `bin/docker-test` needs only Docker. It builds the image, runs minitest and
 cucumber against the Compose `db` service, and then repeats the two assertions the
-CI `postgres` job makes: that `events` and `events_words` really are partitioned,
-and that no index was left `INVALID` by a failed `CONCURRENTLY` build. Extra
-arguments **replace** the container command rather than appending to it, so
+CI `test` job makes: that `events` and `events_words` really are partitioned, and
+that no index was left `INVALID` by a failed `CONCURRENTLY` build. Extra arguments
+**replace** the container command rather than appending to it, so
 `bin/docker-test bundle exec rails test test/models/event_test.rb` runs one file
 and `bin/docker-test bash` opens a shell inside it.
 
-Prefer it over a bare `rake test` when the change touches SQL, partitioning, or
-indexes. On SQLite 32 tests skip; on Postgres only 3 do, and the 33 Postgres-only
-partitioning and index tests that skip on SQLite actually run.
-
-SQLite stays fully supported for a fast local loop — `bundle install && bundle exec
-rake db:migrate RAILS_ENV=test && bundle exec rake test` works unchanged.
+**PostgreSQL is the only engine, in every environment.** SQLite was dropped as the
+development and test engine: it cannot partition `events`/`events_words`, so a
+SQLite run never exercised the shape production queries, and the adapter-conditional
+skips it caused are what made a green suite meaningless. The suite now reports
+**0 skips** — 436 runs / 1237 assertions — and a green run means the partitioned
+path actually ran.
 
 Use the cucumber **binary**, not `rake cucumber:ok` — the rake task runs cucumber
 in-process and minitest's autorun then dies on cucumber's `--profile` flag.
+
+Two support files carry the machinery the suite needs, and both exist because the
+simple approach does not work:
+
+- `test/support/scratch_database.rb` creates a throwaway database per test for the
+  ingest tests that run the importer in a **subprocess**. They cannot share the test
+  database: transactional fixtures hold an open transaction, so the child's
+  committed writes are invisible to the parent and vice versa. It opens its own raw
+  `PG` connection rather than going through ActiveRecord, because `CREATE DATABASE`
+  fails with `PG::ActiveSqlTransaction` inside a transaction. The role behind
+  `DATABASE_URL` therefore needs `CREATEDB`; `bin/docker-test` and CI run as the
+  cluster superuser.
+- `test/support/query_plan.rb` gives tests `explain(sql, binds)`. It sets
+  `enable_seqscan = off` deliberately: on a test-sized table the planner is
+  entitled to prefer a sequential scan, so asserting its cost choice asserts a
+  guess. Turning scans off asks the question the finding was about — can this index
+  serve this query shape at all?
 
 ## Running the whole stack in Docker
 
@@ -84,9 +101,9 @@ boots fine and 404s every stylesheet and script.
 
 The `migrate` service uses `db:migrate_from_scratch` on an empty database and plain
 `db:migrate` afterwards. Plain `db:migrate` on an empty Postgres database loads the
-committed SQLite-flavoured `db/schema.rb` and skips `db/migrate` entirely, so the
-partitioned shape is never built — and without a schema at all, the importer
-crash-loops on `relation "statistics" does not exist`.
+committed portable `db/schema.rb` — which cannot express `PARTITION BY` — and skips
+`db/migrate` entirely, so the partitioned shape is never built. And without a schema
+at all, the importer crash-loops on `relation "statistics" does not exist`.
 
 **A CI job now builds this image.** It did not used to, which is how a
 `Dockerfile.dev` with a bare `gem install bundler` line — not a Dockerfile
@@ -115,29 +132,48 @@ first request can be reset rather than refused, and that killed the boot poll on
 the runner against a perfectly healthy stack. Guard polling commands with
 `|| fallback`.
 
-## Two databases, and why CI has both
+## PostgreSQL everywhere
 
-`config/database.yml` uses SQLite for development/test and PostgreSQL for
-production. That split hides adapter-specific breakage, because a single-engine run
-only ever exercises one of them. It has caused total failures: `Event.insertStatement`
-emitted SQLite `?` placeholders through `exec_query`, Postgres rejected them
-outright, and production could not insert a single event while every SQLite job
-stayed green.
+`config/database.yml` uses the PostgreSQL adapter in development, test and
+production. The old split — SQLite in development and test — is what produced the
+worst bug in the project's history: `Event.insertStatement` emitted SQLite `?`
+placeholders through `exec_query`, Postgres rejected them outright, and production
+could not insert a single event while every CI job stayed green. `pg` also sat in
+the `:production` Gemfile group, so any job that set `BUNDLE_WITHOUT=production`
+silently lacked the driver it needed.
 
-To run against Postgres without Docker, point `DATABASE_URL` at a local cluster:
+To run without Docker, point `DATABASE_URL` at a local cluster:
 
 ```bash
 createuser dad && createdb -O dad dad_test
 export DATABASE_URL=postgres://dad:dad@127.0.0.1:5432/dad_test
+export SECRET_KEY_BASE=not_a_secret   # require_secrets.rb fails the boot without it
 bundle exec rake db:migrate_from_scratch
 bundle exec rake test
 bundle exec cucumber
 ```
 
-`db:migrate_from_scratch` (not `db:migrate`) is what builds the partitioned shape the
-Postgres tests need. Without `DATABASE_URL` everything runs on SQLite, and the
-Postgres-only partitioning, backup and index tests skip rather than fail — which is
-the trap: a green SQLite run says nothing about the partitioned path.
+`db:migrate_from_scratch` (not `db:migrate`) is what builds the partitioned shape
+the tests assert. `db:migrate` loads the committed `db/schema.rb` dump into an empty
+database and skips `db/migrate`, so the partitioning, backup and index tests then
+fail in ways that read like application bugs.
+
+`db/schema.rb` is still committed, as a **portable, non-partitioned** dump. It is
+what the subprocess tests load into a scratch database, because those tests want the
+tables without the partition machinery. It is not the schema production runs, and
+`config/environments/test.rb` sets `dump_schema_after_migration = false` so a test
+run never rewrites it. `maintain_test_schema` is unconditionally `false` for the
+same reason: Rails purges and reloads `schema.rb` before a run when a migration is
+newer than the dump, which would install the non-partitioned shape over what
+`db/migrate` built. That setting used to be conditional on `DATABASE_URL` matching
+`postgres://` — with PostgreSQL now the default, the common case is `DATABASE_URL`
+being *unset*, so the old condition evaluated to true and would have done exactly
+that damage on every run.
+
+Raw SQL is still written with `?` and routed through `SqlPlaceholders.query`, which
+rewrites it to `$1, $2, …`. That is not SQLite support; it is the single seam where
+the form Rails documents becomes the form PostgreSQL wants, and it is the seam the
+bug above slipped through.
 
 Cucumber against a remote database needs one extra allowance. DatabaseCleaner treats
 any host outside localhost / 127.0.0.1 / `*.local` as remote and refuses to clean it,
@@ -147,65 +183,6 @@ clearing `allow_remote_database_url`, so a hand-set `DATABASE_URL` aimed at a re
 server still fails loudly. The whitelist must be set **before**
 `strategy = :transaction`: assigning a strategy constructs a cleaner, and the cleaner
 runs its safeguards in its constructor.
-
-**Never run `rake db:seed` against a shared test database.** It leaves an admin user
-and seeded Jobs behind, and the seed-idempotency test then fails on the next full
-run for reasons that look like a code regression but are leftover state.
-
-## Rules that keep the two engines honest
-
-- Raw SQL uses SQLite `?` placeholders and goes through `SqlPlaceholders.query`,
-  which rewrites them to `$1, $2, …` on Postgres. Calling `exec_query` directly
-  with `?` is a production bug no SQLite-only run can detect.
-- `extract()` is Postgres-only; SQLite rejects it. Dashboard queries bucket hours
-  with `substr(cast(<ts> as text),1,13)` instead.
-- `db/schema.rb` is checked in as the **SQLite** flavour. Running `db:migrate`
-  against Postgres rewrites it with `enable_extension` and `t.bigint`, which breaks
-  `db:schema:load` for dev/test (`undefined method 'serial'`). Never commit a
-  Postgres-generated `schema.rb`.
-- Only a **development**-env `db:migrate` rewrites `schema.rb`:
-  `config/environments/test.rb` sets `dump_schema_after_migration = false`. So a
-  `db:migrate RAILS_ENV=test` runs the migration and leaves `schema.rb` untouched,
-  which looks like a clean diff and is not one. After verifying a migration on
-  Postgres, restore the file and regenerate it with a development-env SQLite
-  `db:migrate` before committing.
-- A failed `CONCURRENTLY` index build leaves an `INVALID` index that keeps its name
-  and that `index_exists?` still reports healthy, wedging `db:migrate`. The CI
-  Postgres job asserts none exist.
-- A `CHECK` constraint can be **created** on SQLite but not added by
-  `ALTER TABLE ADD CONSTRAINT`, so `20261108000001_add_integrity_constraints`
-  guards its `jobs.frequency` CHECK behind an adapter check. On SQLite the model
-  validation is the only enforcement, which means the SQLite suite cannot prove
-  that branch — only the Postgres job can. Same shape as the partitioning tests:
-  skip on SQLite rather than assert something SQLite cannot express.
-
-## CI
-
-`.github/workflows/ci.yml` runs seven jobs on `ubuntu-24.04` (pinned, so a runner
-image bump is a deliberate change rather than silent environment drift):
-
-| job | what it does |
-|---|---|
-| `test` | unit + cucumber on SQLite |
-| `postgres` | the same suites on Postgres 17, plus schema-shape and `INVALID`-index assertions |
-| `assets` | precompiles **in production** (the only path that minifies), boots with a manifest present, asserts the bundle ships jQuery 3 and was minified, and that every emitted asset path exists |
-| `provisioning` | `bash -n provision.sh` and `systemd-analyze verify` on the units |
-| `docker` | builds the image, boots the Compose stack, and drives it: migrate+seed, a real login, an asset fetch, and a UDP packet that has to land in `events` |
-| `collector` | builds the Rust syslog collector: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, and `cargo test` (26 unit + 13 integration) |
-| `security` | three **blocking** gates: `bundle-audit`, `brakeman`, and `gitleaks` over the working tree |
-
-A green `security` job is a snapshot, not a property: `ruby-advisory-db` moves
-under a pinned lock without any code changing, so the gate can go red on its own.
-It did — 43 advisories appeared across 11 gems once Rails 8.1.4.1 was published,
-cleared by a patch-level `bundle update` with no `Gemfile` constraint changed
-(`rails '~> 8.1.0'` already permitted it). Re-run `bundle-audit` rather than
-trusting any count written into the docs.
-
-`gitleaks` needs a custom rule: the built-in patterns do not flag this project's
-actual failure mode, a long hex literal written as
-`config.secret_key_base = ENV["SECRET_KEY_BASE"] || '<hex>'`. `.gitleaks.toml`
-matches that shape and allowlists `config/environments/development.rb` and
-`test.rb` by path, since those two committed values are not secrets.
 
 ## Charting
 
@@ -223,7 +200,8 @@ Read the comments in `app/models/event_ingestor.rb` and `lib/log_queue.rb`. The
 checkpoint and the batch flush are coupled, and getting the ordering wrong either
 loses rows or duplicates them. Ingest tests drain the queue (`flush_and_wait`)
 between staging steps so exactly one writer is active — that is what makes them
-deterministic on SQLite instead of racing `SQLite3::BusyException`.
+deterministic instead of racing the insert thread opening a second connection while
+the main thread holds a write lock.
 
 **All ingest state must be initialised in `resetCaches`.** It is the single place
 that class-level state is defined. Two defects came from variables it did not
@@ -237,11 +215,10 @@ home alongside it.
 flushes one event at a time and no test can reach a production-sized batch. That
 is how a batch exceeding the adapter's bind-parameter ceiling survived: 2000
 events is roughly 16 `events_words` rows each, about 96,000 parameters against
-ceilings of 32,766 (SQLite) and 65,535 (Postgres), and past the ceiling the
-adapter raises `too many SQL variables` instead of degrading. Only subprocess
-tests with `RAILS_ENV=development` cross it — see
+PostgreSQL's ceiling of 65,535, and past the ceiling the adapter raises instead of
+degrading. Only subprocess tests with `RAILS_ENV=development` cross it — see
 `test/models/event_ingest_limits_test.rb`. Same shape as the `SqlPlaceholders`
-failure above: SQLite-green, production-broken.
+failure above: green in the suite, broken in production.
 
 **Words are resolved in bulk at flush time, not per token during staging.**
 `stage_event` defers any token missing from the word cache into `@staged_tokens`,

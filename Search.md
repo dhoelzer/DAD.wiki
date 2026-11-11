@@ -73,14 +73,24 @@ word.
   Postgres use `index_events_words_on_word_id_and_generated_and_event_id` as a
   covering index, which is why that index is composite and why it is the only one
   `events_words` carries. A standalone index on `generated` existed until 2026 and
-  was dropped: `EXPLAIN` never chose it on SQLite, and on Postgres the composite
-  index recorded `idx_scan=2` against its `idx_scan=0`. Search timings are
-  identical with and without it (5.94 ms vs 5.95 ms).
+  was dropped: `EXPLAIN` never chose it, and on Postgres the composite index
+  recorded `idx_scan=2` against its `idx_scan=0`. Search timings are identical with
+  and without it (5.94 ms vs 5.95 ms).
 - Prefix search was silently returning **nothing** on Postgres under an
-  `en_US.UTF-8` collation, because `LIKE 'term%'` with a case-insensitive
-  collation does not use the index the way the SQLite path did. Fixed, and the
-  SQLite path now uses a bytewise comparison. This is exactly the class of bug a
-  SQLite-only test suite cannot see, which is why CI has a Postgres job.
+  `en_US.UTF-8` collation. The narrowing trick it relied on — a
+  `[term, term + U+10FFFF)` range — is sound only under a byte-wise collation.
+  Under glibc `en_US.UTF-8`, `strcoll` sorts U+10FFFF *before* ASCII letters, so
+  the bound falls below every longer word and the range matches nothing: measured
+  on 280k words, the term `sshd` matched 60 000 words by `LIKE` and 0 by that
+  range. The range is gone; the `LIKE 'term%'` alone is used, served by
+  `index_words_on_text_pattern` (`varchar_pattern_ops`, byte-wise, and therefore
+  collation-blind). It cannot be repaired rather than removed either: that
+  collation gives trailing punctuation no primary weight, so the strings above
+  `'foo-'` are unbounded — checked exhaustively over the 94 printable ASCII
+  characters the tokenizer can emit, and incrementing the last character is an
+  unsound bound for 35 of them. **Do not reintroduce the range.**
+  This is exactly the class of bug a single-engine test suite cannot see; the
+  suite now runs only on the engine production uses. See [[Development]].
 
 ## The search form
 

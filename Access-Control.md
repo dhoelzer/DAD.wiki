@@ -21,7 +21,7 @@ Two roles are seeded by `db/seeds.rb`:
 - **Analyst** — `Viewer`, `Commentator`, `Taskmaster`, `Detective`.
 
 Seeding is idempotent: every lookup is `find_or_create_by!` and every join is
-guarded, so re-running it (which `provision.sh` does on every provision) leaves the
+guarded, so re-running it leaves the
 same counts. It deliberately does **not** reset an admin password that has been
 changed since.
 
