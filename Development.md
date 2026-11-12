@@ -102,8 +102,16 @@ one container, so the container topology is the topology production runs.
 **The stack watches itself.** Every service except `syslog` ships its own
 stdout/stderr to the collector, so a Rails stack trace or a Postgres checkpoint
 becomes an ordinary DAD event, filed under a `Service` named after the container
-(`dad-web`, `dad-db`, `dad-importer`, …). `syslog` is deliberately left untagged —
-it would otherwise feed itself.
+(`dad-web`, `dad-db`, `dad-importer`, `dad-windows`, …). `syslog` is deliberately
+left untagged, and that exemption is load-bearing rather than tidy. In steady state
+the collector logs almost nothing, so tagging it looks harmless — but with
+`DAD_SYSLOG_DEBUG=1` it echoes every record it writes to stdout, the log driver
+sends that straight back to the same socket, and the loop is unbounded: measured at
+5.7 GB → 13.9 GB in 20 seconds (~411 MB/s) before the container was killed. CI
+asserts both halves of the rule — that every service forwards, and that `syslog`
+does not — against the resolved config with all profiles enabled, so a new service
+that forgets its `logging:` block fails a check instead of quietly producing no
+events forever.
 
 One consequence of the address choice below: because the driver sends to the host
 loopback and the published port, the collector sees every one of those packets
