@@ -47,8 +47,10 @@ filtered by each model's `hidden?` class method. `ActiveDirectoryConnection.hidd
 shows the tab to Admin only. `AdImportBatch.hidden?` hides it from everyone: a batch
 has no index of its own, and the layout links every model in `$_models` to
 `Model.constantize`, so a model with no index route renders a broken tab for every
-visitor. `PollingPriority.hidden?` hides itself for the same reason. See
-[[Active Directory Import]].
+visitor. `PollingPriority.hidden?` hides itself for a different reason — it *does*
+have an index (`only: [:index, :edit, :update]`), but the bands are reached from the
+Windows Targets screens, where their effect is visible next to the hosts using them.
+See [[Active Directory Import]].
 
 `ApplicationController.required_rights` is a class method, so the policy is
 assertable without instantiating a request — which matters for actions whose

@@ -20,8 +20,20 @@ and `bin/docker-test bash` opens a shell inside it.
 development and test engine: it cannot partition `events`/`events_words`, so a
 SQLite run never exercised the shape production queries, and the adapter-conditional
 skips it caused are what made a green suite meaningless. The suite now reports
-**0 skips** — 581 unit/controller runs plus 40 system runs, 1969 assertions in
-total — and a green run means the partitioned path actually ran.
+**0 skips**, and a green run means the partitioned path actually ran.
+
+Measured counts, per command — they do not add up out of a single run, because
+`rake test` excludes `test/system`:
+
+| command | runs | assertions |
+|---|---|---|
+| `bundle exec rake test` | 621 | 1969 |
+| `bundle exec rake test:system` | 40 | 247 |
+| `bundle exec cucumber` | 5 scenarios, 18 steps | — |
+
+So the whole suite is **661 runs / 2,216 assertions**, all green. Quote the two
+minitest rows separately rather than a combined total, or the system tests get
+counted twice.
 
 ### Three suites, not one
 
