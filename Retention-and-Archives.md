@@ -28,11 +28,12 @@ a stray Job row cannot crash the scheduler.
 ## A month is only dropped once it has been archived
 
 Before any drop, `EventPartitionBackup` writes the partition to a CSV under
-`DAD_OFFLINE_STORAGE_DIR` (default `offline_storage` under the app root; the
-systemd units use `/var/DAD/offline_storage`, mode `0700`, owned by the service
-user). If the archive does not complete, the partition is **kept** and the next run
-retries. That is the whole safety property: retention cannot destroy the only copy
-of a month's rows.
+`DAD_OFFLINE_STORAGE_DIR` (default `offline_storage` under the app root, which
+under systemd resolves to `/var/DAD/offline_storage` because the units set
+`WorkingDirectory=/var/DAD` — no unit sets the variable itself; owned by the
+service user, mode from the umask). If the archive does not complete, the partition
+is **kept** and the next run retries. That is the whole safety property: retention
+cannot destroy the only copy of a month's rows.
 
 Archives are plain CSV with a header row. To put a month back:
 
@@ -95,7 +96,8 @@ Three deliberate behaviours:
   check the job output: it reports `N expired partition(s) kept pending archive`
   when this is happening.
 - **Secrets.** Archives are raw log lines. Anything that ever reached a log line is
-  in them, so treat the directory as sensitive: it is `0700` for a reason.
+  in them, so restrict the directory yourself: nothing in the app sets a mode on
+  it, so it gets the umask default.
 
 The `disk_utilization` job reports the partition holding the archives, not the root
 filesystem, and names the directory it measured. If that partition cannot be

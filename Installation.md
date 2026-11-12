@@ -37,6 +37,11 @@ docker compose exec db psql -U dad dad_development
 docker compose down -v             # discard the database too
 ```
 
+The stack also watches itself: every service except `syslog` ships its own stdout
+and stderr to the collector, so container logs arrive as ordinary events under a
+`Service` named after the container. Search for `dad-web` or `dad-db` in the events
+view rather than reaching for `docker compose logs`.
+
 This is the **development and test path**. Production deploys through the units
 under `systemd/` plus Apache/Passenger, described below, because that is what
 serves the app over TLS. The container split mirrors those units one-for-one
@@ -87,8 +92,9 @@ partitioned shape is never built. See [[Development]].
 
 `db:seed` is idempotent — it creates the five rights, the two roles, and the admin
 user, and re-running it changes nothing. It deliberately does **not** reset an
-admin password that has been changed since. It also seeds the two maintenance jobs
-described on [[Jobs]].
+admin password that has been changed since. It also seeds the four maintenance jobs
+described on [[Jobs]]: maintain event partitions, prune expired sessions, tune the
+dashboard feed, and poll Windows event logs.
 
 ## Environment variables
 
@@ -104,12 +110,12 @@ the connection.
 | `DAD_ADMIN_USER` | no | `db/seeds.rb` | Defaults to `admin`. |
 | `DAD_ADMIN_PASSWORD` | **yes** to seed | `db/seeds.rb` | Seeding raises rather than creating a well-known default account. |
 | `DAD_EVENT_RETENTION_DAYS` | no | `EventPartitioning` | Postgres only. Days of event history retention keeps. **Default 365.** `0` or negative keeps every partition. A floor, not an exact age. |
-| `DAD_OFFLINE_STORAGE_DIR` | no | `EventPartitionBackup` | Where a month's CSV archive is written before its partition is dropped. Default `offline_storage` under the app root; the systemd units set `/var/DAD/offline_storage`. |
+| `DAD_OFFLINE_STORAGE_DIR` | no | `EventPartitionBackup` | Where a month's CSV archive is written before its partition is dropped. Default `offline_storage` under the app root, which resolves to `/var/DAD/offline_storage` under systemd via `WorkingDirectory=/var/DAD` -- no unit sets this variable. |
 | `DAD_AR_ENCRYPTION_KEY` | **yes** (production) | `WindowsTarget`, `ActiveDirectoryConnection` | Active Record encryption key for stored WinRM and LDAP bind passwords. 32 bytes, hex. Production **refuses to boot** without it rather than falling back to plaintext. See [[Windows Events]] and [[Active Directory Import]]. |
 | `DAD_AR_ENCRYPTION_SALT` | **yes** (production) | `WindowsTarget`, `ActiveDirectoryConnection` | Key-derivation salt for the same. Rails 8.1 requires it whenever encryption is configured. |
 | `WINDOWS_SSL_VERIFY` | no | `WindowsPoll`, `AdQuery` | `none` trusts an internal CA's WinRM or LDAPS certificate instead of verifying against the system trust store. Set it deliberately; the default verifies. One variable covers both, rather than a second knob for the same decision. |
 | `DAD_SYSLOG_DEBUG` | no | `syslog_collector` | Echoes every received message to the journal. Set in a drop-in when you need to confirm the collector is receiving anything. |
-| `DAD_SYSLOG_PORT` | no | `syslog_collector` | UDP port to bind. Default **514**, which is privileged and needs `CAP_NET_BIND_SERVICE` (the unit grants it). Raising it is how the test suite runs the collector without root. |
+| `DAD_SYSLOG_PORT` | no | `syslog_collector` | UDP port to bind. Default **514**, which is privileged and needs `CAP_NET_BIND_SERVICE` (the unit grants it). Raising it is how the test suite runs the collector without root. Under Compose it does double duty: it sets the collector's published port **and** the address every container's log driver sends to, so a host already holding 514 moves both at once. |
 | `DAD_SYSLOG_STAGING` / `DAD_SYSLOG_PROCESSING` | no | `syslog_collector` | Where it writes and where it rotates into. Defaults are the production paths, `/var/DAD/Logs/LogStaging` and `/var/DAD/Logs/LogsToProcess`. **Only override these in a test environment**: `import_syslog.rb` reads `Logs/LogsToProcess` relative to its own working directory, so pointing the collector elsewhere silently disconnects the pipeline. |
 | `DAD_SYSLOG_ROTATE_SECS` | no | `syslog_collector` | Rotation interval. Default **60**. Shortened only by the integration tests; there is no reason to change it in production. |
 | `WINDOWS_INPUT` | no | `import_windows_events.rb` | The file OpenWEC's Files driver writes. Default `Logs/Windows/openwec.log`. **Must not be under `Logs/LogStaging`** — that directory belongs to `syslog_collector`, which moves every file it finds there into `LogsToProcess` at startup. See [[Windows Events]]. |

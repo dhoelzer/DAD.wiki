@@ -11,7 +11,7 @@ whatever user the scheduler ran as (root under the old `provision.sh`). Creating
 Job was therefore remote code execution by construction.
 
 Current design: `Job#script` is a **name** looked up in `JobHandler::HANDLERS`, a
-closed registry of seven operations. `Job` validation rejects an unregistered name,
+closed registry of eight operations. `Job` validation rejects an unregistered name,
 and `JobHandler.perform` raises `UnknownHandler` rather than falling back to
 `eval`. See [[Jobs]].
 
@@ -346,7 +346,7 @@ not have. `lang="en"` was missing too. Two things genuinely did not fit:
 | nav bar | 19 tabs × 120px = **2280px** | `#navbar ul` set `overflow: hidden`, so tabs past the edge were not wrapped and not reachable — **clipped**. An admin saw 10 of them. |
 | alert queue | 200 + 200 + 700 + 40 = **1140px** | `display:table` with fixed `display:table-column` widths; no phone is that wide. |
 
-Below 720px the tabs now wrap and shrink and the queue stops being a fixed-width
+Below 768px the tabs now wrap and shrink and the queue stops being a fixed-width
 table. Deliberately **no hamburger menu** — that would need JavaScript the app does
 not have.
 

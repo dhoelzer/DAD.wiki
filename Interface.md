@@ -14,8 +14,12 @@ token, not signed cookies. See [[Access Control]] for the consequences, the
 ## The dashboard
 
 `/` is the live feed plus the throughput charts. The feed is refreshed by
-`/events/recent`, which `Event.recent_events` self-tunes and which **must not
-write** — a page being looked at used to issue an `UPDATE` per poll per viewer.
+`GET /events.js` (`app/views/events/index.js.erb`), which re-renders the feed and
+re-schedules its own next poll; the feed size is self-tuned by `Event.recent_events`
+and that path **must not write** — a page being looked at used to issue an `UPDATE`
+per poll per viewer. (`EventsController#recent` still exists but no route reaches
+it: `config/routes.rb` declares `events` as `index` plus `collection { get :search }`,
+and there is no `recent.js.erb`.)
 
 ![Dashboard](https://raw.githubusercontent.com/wiki/dhoelzer/DAD/images/dashboard.png)
 
@@ -58,7 +62,7 @@ jQuery drops any callback that is not a function. That is fixed; see
 
 ### On a phone
 
-The layout declares `width=device-width`, and below 720px the nav bar lets its tabs
+The layout declares `width=device-width`, and below 768px the nav bar lets its tabs
 wrap and the alert queue stops being a fixed-width table. Before this the nav bar
 was 19 tabs at 120px each — 2280px — inside `overflow: hidden`, so on a phone most
 admin tabs were clipped and unreachable. There is deliberately no hamburger menu:
@@ -96,8 +100,11 @@ from a dropdown — the form stores no code. See [[Jobs]].
 
 ## Paginated lists
 
-Every management index screen is paginated at **25 rows per page**; `?page=N`
-selects one, and the line under the table reads `Page 2 of 3 (64 total)`.
+Most management index screens are paginated at **25 rows per page**
+(`PaginationHelper::PAGE_SIZE`); `?page=N` selects one, and the line under the
+table reads `Page 2 of 3 (64 total)`. Not every screen: `systems` lists the hosts
+seen in the last 24 hours with no paging, `services` lists all of them, `words`
+shows a fixed 20, and `alerts`, `events` and `polling_priorities` are unpaged too.
 
 ![Sessions, page 1 of 2](https://raw.githubusercontent.com/wiki/dhoelzer/DAD/images/sessions-paginated.png)
 
@@ -107,9 +114,11 @@ These screens used to assign a bare `Model.all` and render the whole table. Two 
 them grow without bound — `sessions` through ordinary logins, and `statistics`, an
 append-only series written by the ingestion pipeline — so they eventually stopped
 rendering at all. `ApplicationController#paginate` plus the `pagination_nav`
-helper replaced it on all thirteen: users, sessions, jobs, roles, rights,
-preferences, comments, exclusions, searches, displays, systems, statistics,
-Windows targets.
+helper replaced it on twelve at once -- users, sessions, jobs, roles, rights,
+preferences, comments, exclusions, searches, displays, hunks, statistics -- and
+the two newer screens inherited it: Windows targets with the WinRM polling work,
+Active Directory connections with the host import. `systems` is the management
+screen that was deliberately left unpaged.
 
 `?page` is clamped at both ends: a non-numeric or non-positive value falls back to
 page 1, and a page past the last one is pulled back to it rather than rendering an

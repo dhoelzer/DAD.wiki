@@ -99,13 +99,27 @@ process — `db` (Postgres 17), `migrate` (one-shot), `web`, `importer`, `schedu
 `syslog` — mirroring the three systemd units rather than supervising all three in
 one container, so the container topology is the topology production runs.
 
+**The stack watches itself.** Every service except `syslog` ships its own
+stdout/stderr to the collector, so a Rails stack trace or a Postgres checkpoint
+becomes an ordinary DAD event, filed under a `Service` named after the container
+(`dad-web`, `dad-db`, `dad-importer`, …). `syslog` is deliberately left untagged —
+it would otherwise feed itself.
+
+One consequence of the address choice below: because the driver sends to the host
+loopback and the published port, the collector sees every one of those packets
+arriving from the Docker bridge gateway, so all container logs share a single
+`System` (`172.18.0.1`) and are told apart by `Service`, not by host. That is the
+right split for a single-host stack — the containers do not have their own
+addresses to be identified by — but it means "which host" is not a useful filter
+here; "which container" is.
+
 ```bash
 docker compose logs -f importer
 docker compose exec db psql -U dad dad_development
 docker compose down -v        # discard the database too
 ```
 
-Four things that will otherwise cost you an afternoon:
+Six things that will otherwise cost you an afternoon:
 
 - **The image `WORKDIR` is `/var/DAD`, not `/app`.** The collector hardcodes
   `DEFAULT_STAGING="/var/DAD/Logs/LogStaging"`, while `import_syslog.rb` uses paths
@@ -131,6 +145,20 @@ Four things that will otherwise cost you an afternoon:
   mounting a checkout owned by a different uid makes Rails' `log/` and `tmp/`
   writes fail with `EACCES` in a way that reads like an app bug. The gem layer is
   cached, so after an edit `docker compose up --build` only re-runs `COPY . .`.
+- **The log driver resolves `syslog-address` in the *daemon's* namespace, not the
+  container's.** So `udp://syslog:514` — the obvious Compose answer for shipping one
+  container's logs to another — fails with `lookup syslog on 127.0.0.11:53: server
+  misbehaving` and the container never starts; it sits in `Created`. The address has
+  to be an IP that needs no DNS: the host loopback, reaching the collector through
+  its published port.
+- **The syslog frame format decides whether anything is stored at all.** Set **no**
+  `syslog-format`. `rfc5424` puts a version number and an ISO-8601 timestamp where
+  `EventIngestor.parse_timestamp` expects the timestamp, so *every* line is counted
+  as a parse failure: the queue fills, the dashboard stays empty, and nothing else
+  goes red. `rfc3164` parses, but inserts the *Docker host's* hostname ahead of the
+  tag, and the Service sanitizer strips digits — a host named `67ec82500e20` yields
+  the Service `ece` for every container. The UDP default omits the hostname slot, so
+  the tag lands exactly where the Service is read from.
 
 `web` runs with `RAILS_ENV=development`, not `production`: production sets
 `public_file_server.enabled = false` and `assets.compile = false` because Apache
@@ -150,10 +178,15 @@ instruction, so the image could never build — sat on `master` unnoticed. The
 drives it: it asserts the `migrate` service left a partitioned
 `events`/`events_words` and at least one user, that the login page actually
 renders, that the app signs in and loads `/events`, that an asset path the page
-emitted returns 200, and that a UDP packet sent to `syslog`:514 ends up as a row
-in `events`. That last one is the only automated end-to-end test of the collector
+emitted returns 200, that a UDP packet sent to `syslog`:514 ends up as a row
+in `events`, and that the stack's own container logs reach it under three named
+Services. That UDP check is the only automated end-to-end test of the collector
 through the importer — no Ruby-level job would notice it failing to start. The
-`collector` job covers its unit and integration tests, which `docker` does not run.
+self-logging check asserts the Service *names*, not merely that a row appeared: a
+row with the wrong Service means the driver started inserting a hostname field ahead
+of the tag, and since the config relies on the driver's default frame format, this
+is the step that goes red if a future Docker changes that default. The `collector`
+job covers its unit and integration tests, which `docker` does not run.
 
 The same job also boots the `windows` profile and drives the Windows path end to
 end: it copies a fixture in as `openwec.log`, then asserts a row reaches
@@ -292,7 +325,7 @@ drifted between `|msg|` and `|message|`. The heading noun comes from
 `record.model_name.human.downcase`, not a hardcoded string.
 
 **Responsive.** The layout declares `width=device-width, initial-scale=1` and
-`lang="en"`. Below 720px the nav bar tabs wrap and the alert queue stops being a
+`lang="en"`. Below 768px the nav bar tabs wrap and the alert queue stops being a
 fixed-width table. There is no hamburger menu by design — it would need JavaScript
 the app does not have. `test/system/responsive_test.rb` guards the markup these
 rules key off.

@@ -1,10 +1,14 @@
 > **[Historical, 2015](What-Changed-Since-2016).** This recipe was written when a
 > Job held arbitrary Ruby that the scheduler evaluated. DAD no longer accepts
 > user-authored code in a Job - the logic now belongs in a `JobHandler::HANDLERS`
-> entry. The model APIs it calls are still current, but read
+> entry. The helper and model APIs it calls have moved (see the note in the body),
+> but the shape of the recipe is still current. Read
 > [[What Changed Since 2016]] and [[Jobs]] before trying to use it.
 
-This job takes advantage of some monkey patching we've done to the Math class to add mean, variance and standard deviation functions.  Leveraging these, event rate functions are provided in the models for Systems in addition to some Statistics logging that happens in its own model type.  Based on all of this we can produce alerts when the event rate goes "out of range"
+This job takes advantage of the `Stats` helpers -- `Stats.mean`, `Stats.variance`
+and `Stats.standard_deviation` (`app/models/stats.rb`). They used to be a monkey
+patch on the `Math` core module; that patch was removed, and the functions moved
+to `Stats`, because reopening a core module turned out to carry a user-visible bug.  Leveraging these, event rate functions are provided in the models for Systems in addition to some Statistics logging that happens in its own model type.  Based on all of this we can produce alerts when the event rate goes "out of range"
 
     hosts = System.where(:monitor => true)
     hosts.each do |host|

@@ -114,7 +114,10 @@ a window the operator never asked for.
 
 ## Stored searches
 
-A `Search` row is a saved search string plus its time window — a bookmark. The
-query is still executed by `Event.search`; nothing is cached.
+A `Search` row is a saved search **string** — a bookmark. There is no time window
+stored: `searches` carries `string`, `user_id`, `description` and
+`short_description` and nothing else, so the timeframe is chosen again when the
+search is re-run. The query is still executed by `Event.search`; nothing is
+cached.
 
 ![Stored searches](https://raw.githubusercontent.com/wiki/dhoelzer/DAD/images/saved-searches.png)

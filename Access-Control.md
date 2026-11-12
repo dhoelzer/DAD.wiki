@@ -50,6 +50,9 @@ has no index of its own, and the layout links every model in `$_models` to
 visitor. `PollingPriority.hidden?` hides itself for a different reason — it *does*
 have an index (`only: [:index, :edit, :update]`), but the bands are reached from the
 Windows Targets screens, where their effect is visible next to the hosts using them.
+`Word.hidden?` and `Hunk.hidden?` return `true` unconditionally, for everyone: those
+two screens are reachable by URL by an Admin but never linked, which is why the
+Admin row above lists them and the nav bar does not show them.
 See [[Active Directory Import]].
 
 `ApplicationController.required_rights` is a class method, so the policy is
