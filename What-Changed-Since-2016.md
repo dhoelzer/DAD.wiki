@@ -207,7 +207,7 @@ it just lands slightly later.
 
 The repo ships `Dockerfile`, `docker-compose.yml`, `docker-compose.db-port.yml`,
 `.dockerignore` and `bin/docker-test`. One image; one container per long-lived
-process — `db` (PostgreSQL 17), `migrate` (one-shot), `web`, `importer`,
+process — `db` (PostgreSQL, pinned to a major), `migrate` (one-shot), `web`, `importer`,
 `scheduler`, `syslog` — matching the three systemd units rather than supervising
 everything in one container. Production deployment is the three units under
 `systemd/` plus Apache/Passenger.
@@ -240,7 +240,7 @@ Two things worth knowing, both of which used to be invisible:
 PostgreSQL is now the only engine, in development, test and production. The
 `sqlite3` gem is gone from the `Gemfile`, `config/database.yml` uses the
 postgresql adapter everywhere, and CI's separate SQLite and Postgres jobs
-collapsed into one `test` job against a `postgres:17` service.
+collapsed into one `test` job against a pinned PostgreSQL service major.
 
 This is the completion of a line of work rather than a new preference. The
 engine split is what produced the worst bug in the project's history: raw SQL
@@ -509,6 +509,53 @@ What is easy to misread from the outside:
 
 Nothing in the ingest path changed. An imported host is an ordinary `WindowsTarget`
 and polls through the same cycle as one added by hand.
+
+## Changed: the Compose database is bind-mounted, and the engine moved to PostgreSQL 18 (2026-11)
+
+Two things about the Compose stack were wrong in ways that produced no error
+anywhere. See [[Development]] and [[Installation]].
+
+**The database was in a named volume, and named volumes are quietly disposable.**
+
+- `docker compose down -v` deletes named volumes. Reproduced: a probe table was
+  simply gone afterwards. The `-v` is muscle memory from cleaning up throwaway
+  stacks, and it was taking the development database with it.
+- A named volume is namespaced by the Compose **project name**, which defaults to
+  the checkout's directory name. Rename or move the checkout and `up` creates a
+  second, empty database; the old one stays behind under the old name, unreachable,
+  and the dashboard just looks empty. Reproduced.
+
+The stack now bind-mounts `./data/postgres`. Verified the probe table survives
+`down -v` plus a full container recreate, and that the data follows the checkout
+across a project rename. `data/` is git-ignored.
+
+**The `postgres:17` pin had no reason behind it.** Nothing in DAD uses a feature or
+avoids a regression tied to a specific major, and the common assumption that
+PostgreSQL has an LTS tier is false: every major is supported for exactly five
+years, so the newest major *is* the long-support choice (18 runs to November 2030;
+17 stops in November 2029). Moved to 18 and checked for breakage rather than
+assuming it:
+
+- **The 18+ images changed the data layout.** Mount `/var/lib/postgresql`, not
+  `/var/lib/postgresql/data` — each major now lives in its own subdirectory
+  (`./data/postgres/18/docker` on the host). Mounting the old path makes the
+  entrypoint refuse to start.
+- **`lc_collate` and `lc_ctype` no longer exist as GUCs** in 18; locale is
+  per-database, so read `pg_database.datcollate`. Nothing in this repo reads them.
+- **Collation behaviour is unchanged**, which matters because the `varchar_pattern_ops`
+  index and the `[term, term+U+10FFFF)` range depend on it. Verified on 18: `C`
+  orders `A,B,a,b` and `en_US.utf8` orders `a,A,b,B`, same as 17.
+- The `pg_dump --table <partition>` recovers zero rows into a fresh database claim
+  had only ever been checked on 17. Re-checked on 18: still true.
+
+Upgrading an existing cluster is **not** done by editing the pin — the on-disk
+format is not forward-compatible. [[Installation]] has the dump-and-restore
+procedure, which was executed end to end here (17 cluster → `pg_dumpall` → fresh
+18 → rows intact) rather than written from memory.
+
+The image also stopped shipping two toolchains no running process uses: the Rust
+toolchain and `build-essential`/`libpq-dev` now live in build stages, taking every
+service image from 1.22 GB to 440 MB.
 
 ## Still true
 

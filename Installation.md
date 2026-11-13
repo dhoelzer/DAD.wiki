@@ -2,7 +2,7 @@
 
 - Ruby **3.3.8** (`.ruby-version`)
 - Rails **8.1** (installed via Bundler; Bundler 2.6.7 per `Gemfile.lock`)
-- **PostgreSQL 17** for every environment — production, development and test.
+- **PostgreSQL 18** for every environment — production, development and test.
   SQLite is not supported: it cannot partition `events`/`events_words`, so a
   SQLite suite never exercises the shape production queries. See [[Development]].
 - Apache + Phusion Passenger for the web UI, if you deploy by hand. The units
@@ -34,7 +34,8 @@ plain `db:migrate` and leaves your data alone.
 ```bash
 docker compose logs -f importer    # the ingest daemon
 docker compose exec db psql -U dad dad_development
-docker compose down -v             # discard the database too
+docker compose down                # stop; the database is untouched
+sudo rm -rf data/postgres          # this is the one that discards the database
 ```
 
 The stack also watches itself: every service except `syslog` ships its own stdout
@@ -201,3 +202,58 @@ If a `CONCURRENTLY` index build was ever interrupted, Postgres may be left with 
 ```sql
 select c.relname from pg_class c join pg_index i on i.indexrelid = c.oid where not i.indisvalid;
 ```
+
+## Upgrading the PostgreSQL major version
+
+The Compose `db` image and the CI Postgres service are both pinned to a major, and
+nothing in DAD ties it to a specific number. PostgreSQL has no community LTS tier —
+every major is supported for exactly five years — so moving to the newest major is
+the longer-support option, not the riskier one.
+
+Changing the pin does **not** upgrade an existing database. The on-disk format is
+not forward-compatible, and the 18+ images refuse to start on a 17 cluster rather
+than risk corrupting it:
+
+```
+Error: in 18+, these Docker images are configured to store database data in a
+       format which is compatible with "pg_ctlcluster" ...
+       Counter to that, there appears to be PostgreSQL data in:
+         /var/lib/postgresql/data (unused mount/volume)
+```
+
+For a development database, throwing it away is usually the honest answer:
+`docker compose down && sudo rm -rf data/postgres`, then `docker compose up`
+rebuilds the schema from `db/migrate` and re-seeds.
+
+To keep the data, dump from the old major and restore into the new one:
+
+```bash
+# 1. dump from the old major, while it still starts
+sed -i 's|image: postgres:18|image: postgres:17|' docker-compose.yml
+docker compose up -d db
+docker compose exec -T db pg_dumpall -U dad > /tmp/dad.sql
+docker compose down
+
+# 2. move the pin to the new major and start it against an EMPTY data dir
+sed -i 's|image: postgres:17|image: postgres:18|' docker-compose.yml
+mv data/postgres data/postgres-17-backup
+docker compose up -d db
+docker compose cp /tmp/dad.sql db:/tmp/dad.sql
+docker compose exec -T db psql -U dad -d postgres -f /tmp/dad.sql
+docker compose up
+```
+
+The dump has to come from a *running* old-major server, which is why step 1 pins
+back to 17. The `mv` in step 2 gives the new major a clean directory to initialise
+into. This procedure was run end to end before being written down.
+
+Two 18-specific differences worth knowing:
+
+- The bind mount is `/var/lib/postgresql`, **not** `/var/lib/postgresql/data`. The
+  18+ images keep each major in a major-version-specific subdirectory, so both
+  majors can sit under one mount, which is what makes `pg_upgrade --link` possible
+  on a large corpus.
+- `lc_collate` and `lc_ctype` are gone as configuration parameters; locale is now
+  per-database. Read `pg_database.datcollate` instead. Collation *behaviour* did not
+  change, so the `varchar_pattern_ops` reasoning behind the word-prefix index still
+  holds.

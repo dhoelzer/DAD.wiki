@@ -95,7 +95,7 @@ account. The `migrate` service seeds only when the `users` table is empty —
 seeding on every start would re-create the maintenance Jobs an operator deleted.
 
 One image, one container per long-lived
-process — `db` (Postgres 17), `migrate` (one-shot), `web`, `importer`, `scheduler`,
+process — `db` (Postgres 18, data bind-mounted at `./data/postgres`), `migrate` (one-shot), `web`, `importer`, `scheduler`,
 `syslog` — mirroring the three systemd units rather than supervising all three in
 one container, so the container topology is the topology production runs.
 
@@ -124,10 +124,11 @@ here; "which container" is.
 ```bash
 docker compose logs -f importer
 docker compose exec db psql -U dad dad_development
-docker compose down -v        # discard the database too
+docker compose down           # stop; the database is untouched
+sudo rm -rf data/postgres     # this is the one that discards the database
 ```
 
-Six things that will otherwise cost you an afternoon:
+Seven things that will otherwise cost you an afternoon:
 
 - **The image `WORKDIR` is `/var/DAD`, not `/app`.** The collector hardcodes
   `DEFAULT_STAGING="/var/DAD/Logs/LogStaging"`, while `import_syslog.rb` uses paths
@@ -153,6 +154,16 @@ Six things that will otherwise cost you an afternoon:
   mounting a checkout owned by a different uid makes Rails' `log/` and `tmp/`
   writes fail with `EACCES` in a way that reads like an app bug. The gem layer is
   cached, so after an edit `docker compose up --build` only re-runs `COPY . .`.
+- **The database is bind-mounted at `./data/postgres`, and the mount target is
+  `/var/lib/postgresql` — not `/var/lib/postgresql/data`.** Two separate traps in
+  one line. Mounting the old target makes the 18+ entrypoint refuse to start,
+  because each major now lives in its own subdirectory. And keeping the database in
+  a Compose *named volume* instead loses it twice over, silently: `down -v` deletes
+  named volumes, and a volume is namespaced by the Compose project name (the
+  checkout's directory name), so renaming the checkout starts a second empty
+  database while the real one sits unreachable under the old name. Both reproduced
+  against the old config. CI now asserts the bind mount against the resolved
+  config, and that the CI and Compose majors agree.
 - **The log driver resolves `syslog-address` in the *daemon's* namespace, not the
   container's.** So `udp://syslog:514` — the obvious Compose answer for shipping one
   container's logs to another — fails with `lookup syslog on 127.0.0.11:53: server
