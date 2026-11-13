@@ -361,6 +361,13 @@ fixed-width table. There is no hamburger menu by design — it would need JavaSc
 the app does not have. `test/system/responsive_test.rb` guards the markup these
 rules key off.
 
+The Windows dropdown is CSS-only for the same reason: it is a `<details>`/`<summary>`
+pair, so it needs no script, and at that breakpoint its panel returns to normal flow
+rather than staying absolutely positioned under a bar that now wraps. The bar's
+`ul` used `overflow: hidden` to contain its floats; that had to become a clearfix,
+because `overflow` also *clips*, and an overflow context on an ancestor would cut the
+absolutely positioned panel off inside the bar.
+
 ## Charting
 
 Charts run on **Chart.js 4.4.7** (MIT), vendored at

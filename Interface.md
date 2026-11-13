@@ -11,6 +11,58 @@ row and sets a plain `sessionID` cookie — sessions are database rows looked up
 token, not signed cookies. See [[Access Control]] for the consequences, the
 5-attempt lockout, and how rights are granted.
 
+## The nav bar
+
+The bar is ordered, not alphabetical. It used to be `$_models.sort`, so tab order
+was alphabetical by class name and each label was the class name itself — which put
+Event fourth and Search ninth, and rendered `ActiveDirectoryConnection` and
+`WindowsTarget` in full at 120px each.
+
+Order and labels now live in `ApplicationHelper::NAV_PRIMARY` and `NAV_LABELS`:
+
+| position | tab | controller |
+|---|---|---|
+| 1 | `Event` | `/events` — also the app root, so the default landing view |
+| 2 | `Search` | `/searches` |
+| 3 | `System` | `/systems` |
+| 4 | `Service` | `/services` |
+| 5 | `Windows` | dropdown, not a link |
+
+Everything the user can see that is not one of those four, and not in the dropdown,
+follows in `$_models` order. Which models appear at all is still each model's
+`hidden?` decision — see [[Access Control]].
+
+### The Windows dropdown
+
+`ActiveDirectoryConnection` and `WindowsTarget` are grouped under a `Windows` tab
+because they are setup screens — configure the directory, review the polled hosts —
+rather than views anyone lives in. Their labels are shortened to `AD` and
+`Windows`.
+
+The group is a `<details>`/`<summary>` pair, not a JavaScript handler. The nav bar
+has never needed JavaScript, and `test/system/` runs rack-test, which executes none;
+a script-driven menu would be untestable here and would break outright where JS is
+unavailable. The group `<summary>` is not a link — it opens the panel and navigates
+nowhere.
+
+Because the panel is closed by default, its links are in the DOM but hidden. Tests
+that assert them must pass `visible: :all`, and must read the label from
+`node.native.text`: `Capybara::RackTest::Node#text` returns `""` for a node it
+considers invisible. `SystemTest#nav_links` does both, so the generic
+"every nav tab links to a page that renders" test covers the dropdown entries too.
+
+The group's own `<li>` carries `group-active` / `group-inactive` rather than
+`active`. The bar guarantees exactly one `li.active` per page; marking both the
+group and its open child active would render two and make the highlight ambiguous.
+
+### Highlighting the current tab
+
+`is_active` compares `params[:controller]` against `model.tableize`. The old layout
+used `model.pluralize.downcase`, which yields `windowstargets` and
+`activedirectoryconnections` where the real controller paths are `windows_targets`
+and `active_directory_connections` — so those two tabs never received
+`class="active"`, and the highlight silently lied on every Windows screen.
+
 ## The dashboard
 
 `/` is the live feed plus the throughput charts. The feed is refreshed by
@@ -63,10 +115,14 @@ jQuery drops any callback that is not a function. That is fixed; see
 ### On a phone
 
 The layout declares `width=device-width`, and below 768px the nav bar lets its tabs
-wrap and the alert queue stops being a fixed-width table. Before this the nav bar
-was 19 tabs at 120px each — 2280px — inside `overflow: hidden`, so on a phone most
-admin tabs were clipped and unreachable. There is deliberately no hamburger menu:
-that would need JavaScript the app does not have. See [[Development]].
+wrap into three columns and the alert queue stops being a fixed-width table. Before
+this the bar was one unbreakable row of 120px tabs inside `overflow: hidden`, so on a
+phone most admin tabs were clipped and unreachable. There is deliberately no
+hamburger menu: that would need JavaScript the app does not have.
+
+The Windows panel drops out of absolute positioning at that breakpoint and returns
+to normal flow under its group, because the bar now wraps and an absolutely
+positioned panel would land under the wrong row. See [[Development]].
 
 ## Search
 

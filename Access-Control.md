@@ -43,8 +43,13 @@ is reconnaissance-grade information about the internal network regardless of
 whether anything is imported afterwards.
 
 The same reasoning sets the nav bar, which is generated from `$_models` and
-filtered by each model's `hidden?` class method. `ActiveDirectoryConnection.hidden?`
-shows the tab to Admin only. `AdImportBatch.hidden?` hides it from everyone: a batch
+filtered by each model's `hidden?` class method. `hidden?` decides *whether* a tab
+appears; it does not decide where it sits or what it is called — order and labels are
+declared in `ApplicationHelper::NAV_PRIMARY` / `NAV_LABELS`, and
+`ActiveDirectoryConnection` and `WindowsTarget` render inside a `Windows` dropdown
+rather than as flat tabs. See [[Interface]].
+
+`ActiveDirectoryConnection.hidden?` shows the tab to Admin only. `AdImportBatch.hidden?` hides it from everyone: a batch
 has no index of its own, and the layout links every model in `$_models` to
 `Model.constantize`, so a model with no index route renders a broken tab for every
 visitor. `PollingPriority.hidden?` hides itself for a different reason — it *does*
