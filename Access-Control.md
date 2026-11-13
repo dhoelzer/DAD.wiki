@@ -113,6 +113,14 @@ Consequences worth remembering:
 Logon increments `attempts` on a bad password and locks the account past 4
 attempts. The counter resets 5 minutes after the last attempt, and on success.
 
+Only a request that names an account can spend an attempt: a POST with a missing or
+malformed `user` parameter returns the same redirect a wrong password does, rather
+than a 500, and leaves every counter alone. So malformed traffic cannot lock anyone
+out. Lockout is still reachable by anyone who knows a username — four bad passwords
+against that name locks it — which is why the counter resets after 5 minutes rather
+than requiring an admin. `attempts` is nullable in the schema, so an account whose
+counter was never initialised can still sign in.
+
 ## Password storage
 
 Passwords are bcrypt (`BCrypt::Password.create`, explicit cost). A legacy
