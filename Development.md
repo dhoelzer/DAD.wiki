@@ -322,6 +322,30 @@ Highcharts had built in; `events.js` and `systems.js` are per-page bootstrap. Th
 `draw_*` names and argument lists are kept from the Highcharts era because the
 `.js.erb` templates call them positionally.
 
+**A globally registered Chart.js plugin runs on every chart, and `if (!opts)` does
+not detect it.** `Chart.register(dadBands, dadGauge)` is global, so both hooks fire
+for every chart on the dashboard including the ones that never mention them. Chart.js
+resolves the missing plugin section to `undefined`, then still pushes the plugin with
+a *resolver Proxy* in its place — so `opts` arrives truthy, and every field on it
+reads `undefined`. A plugin has to test the fields it actually needs.
+
+`dadBands` got this right by accident: it bails on `!area || !scale`, and a pie has
+no `scales.y`. `dadGauge` did not, and drew on the two 24-hour pies. `opts.value` was
+`undefined`, `String(undefined)` is the word `undefined`, and a pie arc has
+`innerRadius: 0`, so `arc.x`/`arc.y` is the pie's own centre — the word appeared dead
+centre in both `systems_chart` and `services_chart`. The needle was invisible because
+its angle came from `(undefined - undefined)` = `NaN`, which is why only the text and
+the 4px hub dot were visible. The longitudinal charts were hit too: a line chart's
+first element is a `Point` with `x`/`y` but no radii, so the hub dot landed on the
+first data point and the text drew at `y = NaN` (off-canvas, so unseen). Tooltips
+were never affected — they read the dataset, not the plugin.
+
+`test/lib/dad_charts_test.rb` guards this. It runs the real plugin code under `node`
+against a recording canvas context rather than grepping the source, so it asserts
+behaviour: nothing drawn for an unconfigured chart, and the reading, hub and band
+still drawn for a gauge. It fails on the pre-fix code with
+`["arc:4", "text:undefined@200,150"]`.
+
 The app has no `.coffee` files, but **`coffee-rails` cannot be removed**:
 `//= require turbolinks` pulls in `turbolinks-2.5.4`'s own `turbolinks.js.coffee`,
 and `Gemfile.lock` shows `turbolinks (2.5.4) → coffee-rails`. Removing the gem fails

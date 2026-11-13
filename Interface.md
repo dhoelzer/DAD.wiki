@@ -85,6 +85,10 @@ Seven charts render, drawn by `app/views/events/index.js.erb` and refreshed ever
 | `logging_rate` | longitudinal | events per hour over 7 days |
 | `insert_rate` | longitudinal | inserts per second over 24 hours |
 
+Both pies are solid (no hole), so neither has a centre label. If one ever shows the
+word `undefined` in the middle, the gauge plugin is drawing on it — see
+[[Development]].
+
 `draw_graph` — which is what renders `systems_chart` and `services_chart` — draws a
 **pie**, not a bar. The name predates the Chart.js rewrite and is kept because the
 `.js.erb` templates call these five `draw_*` helpers positionally; see
