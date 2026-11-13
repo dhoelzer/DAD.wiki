@@ -83,6 +83,60 @@ binds port 514 with `CAP_NET_BIND_SERVICE` rather than running as root, and is t
 only unit with no `EnvironmentFile` — the collector has no business holding
 database credentials. See `systemd/README.md` in the repo.
 
+## Which host an event came from
+
+Every staging line begins with the address the collector saw the packet arrive
+from, and that address is what `EventIngestor` files as the `System`. That is
+right for a host sending syslog directly, and wrong for the Docker stack.
+
+Under Docker, every container's syslog log driver sends from the **bridge
+gateway**, so all of them arrive carrying the same address and collapse into a
+single `System` row — while the container name, the only host identity the line
+carries, sits in the *application* slot, because Docker's default frame omits the
+RFC 3164 hostname slot:
+
+```
+172.18.0.1 Nov 13 15:14:49 dad-web[149784]: Started GET /users/logon
+```
+
+`lib/syslog_source.rb` resolves the application and host slots **structurally**
+rather than positionally. The marker is the pid slot: an application is followed
+by its pid and a colon, and `stage_event`'s sanitizer replaces `[` and `]` with
+spaces, leaving the `:` stranded between them. So by the time tokens exist, the
+marker is the triple `dad-web` `149784` `:`. A hostname slot has no pid after it,
+so whichever token owns the pid slot is the application, whichever frame shape
+arrived.
+
+Two things worth knowing before reading that line:
+
+- **The pid is `dockerd`'s, not the container's**, and it is the same number for
+  every container on the host. It carries no per-process information and is never
+  used as an identity.
+- The container name is filed in `systems.address`, not `systems.name`. `address`
+  is what `System.find_or_add` keys identity on; `name` is an operator-assigned
+  label.
+
+The rename is gated on the source address being one of *this container's own*
+default-route gateways **and** the importer actually running in a container.
+Without the second gate, a systemd deployment would rename any syslog arriving
+from the LAN router — routers do send syslog, and their address is their gateway.
+A remote host's address is its own identity and is never rewritten.
+`DAD_SYSLOG_SELF_HOST=none` disables the rewrite entirely.
+
+The same rule fixes a mis-parse that has nothing to do with Docker. RFC 3164 as
+rsyslog forwards it by default *does* carry a hostname slot:
+
+```
+10.0.0.5 Jun  1 12:00:00 web01 sshd[4242]: Accepted publickey for bob
+```
+
+Reading positionally filed `web01` as the Service — and the Service sanitizer
+strips digits, so the row said `web` — and dropped `sshd` entirely.
+
+The Windows forwarder is unaffected: it emits `<host> <ISO-8601> <provider> …`
+with no pid slot, so it takes the positional fallback and keeps the host it
+states. See [[Windows Events]].
+
 ## The index
 
 Ingest tokenises each line on whitespace. Every distinct token becomes a row in

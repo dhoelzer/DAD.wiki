@@ -177,7 +177,15 @@ Seven things that will otherwise cost you an afternoon:
   goes red. `rfc3164` parses, but inserts the *Docker host's* hostname ahead of the
   tag, and the Service sanitizer strips digits — a host named `67ec82500e20` yields
   the Service `ece` for every container. The UDP default omits the hostname slot, so
-  the tag lands exactly where the Service is read from.
+  the tag lands exactly where the application is read from.
+- **Because that default frame omits the hostname slot, the tag is the only host
+  identity the line carries — and it is not the service.** Every container arrives
+  carrying the bridge gateway as its source address, so before `SyslogSource` the
+  whole stack collapsed into one `System` row while each container name was filed as
+  a Service. Each container is now its own System, named after its tag. See the
+  "Which host an event came from" section of [[Architecture]].
+  `DAD_SYSLOG_SELF_HOST=none` turns that rename off if something real sends from
+  the bridge address.
 
 `web` runs with `RAILS_ENV=development`, not `production`: production sets
 `public_file_server.enabled = false` and `assets.compile = false` because Apache
@@ -204,7 +212,11 @@ through the importer — no Ruby-level job would notice it failing to start. The
 self-logging check asserts the Service *names*, not merely that a row appeared: a
 row with the wrong Service means the driver started inserting a hostname field ahead
 of the tag, and since the config relies on the driver's default frame format, this
-is the step that goes red if a future Docker changes that default. The `collector`
+is the step that goes red if a future Docker changes that default. A companion step
+asserts each container also became its **own System**, named after its tag, and that
+no container event is filed under an IP-addressed System — the unit suite cannot
+catch that regression, because it needs a real bridge, a real log driver and a real
+gateway address. The `collector`
 job covers its unit and integration tests, which `docker` does not run.
 
 The same job also boots the `windows` profile and drives the Windows path end to

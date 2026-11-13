@@ -557,6 +557,53 @@ The image also stopped shipping two toolchains no running process uses: the Rust
 toolchain and `build-essential`/`libpq-dev` now live in build stages, taking every
 service image from 1.22 GB to 440 MB.
 
+## Changed: each container is its own system, not one host and six services (2026-11)
+
+The Docker stack reported **one host**. Every container's syslog log driver sends
+from the bridge gateway, so all five services arrived carrying `172.18.0.1`, and
+`System.find_or_add` — which keys identity on `systems.address` — handed them all
+the same row. Measured before the change: one System, `(172.18.0.1)`, holding events
+from `dad-web`, `dad-db`, `dad-importer`, `dad-scheduler` and `dad-migrate`. The
+per-host views showed a single machine.
+
+The container name, which is the only host identity the line carries, sat in the
+*application* slot, because Docker's default frame omits the RFC 3164 hostname slot:
+
+```
+172.18.0.1 Nov 13 15:14:49 dad-web[149784]: Started GET /users/logon
+```
+
+`lib/syslog_source.rb` now resolves the application and host slots structurally,
+keying on the **pid slot**. See the "Which host an event came from" section of [[Architecture]].
+
+Two details that were assumed wrong until measured:
+
+- **The pid is `dockerd`'s, not the container's.** All five services reported
+  `149784` — the same number — so it carries no per-process information and is
+  never used as an identity.
+- The sanitizer is `gsub!(/([^a-zA-Z0-9 \-_:@\*\/.])/," ")`, where `\-` is an
+  escaped literal hyphen, so `[` and `]` **are** replaced and `sshd[4242]:` becomes
+  the three tokens `sshd` `4242` `:`. Reconstructing that same class with `tr`
+  parses `\-_` as the range `-`..`_`, which *includes* `[` and `]` and gives the
+  opposite answer. Verified against the real expression.
+
+**The same rule fixed a second bug that has nothing to do with Docker.** RFC 3164 as
+rsyslog forwards it by default *does* carry a hostname slot, and the positional read
+filed `web01` as the Service — and the Service sanitizer strips digits, so the row
+said `web` — while dropping `sshd` entirely. The suite's own canonical line shape,
+`<ip> <ts> <host> <svc>[pid]:`, was mis-parsed the same way.
+
+The rename is gated on the source address being one of *this container's own*
+default-route gateways **and** the importer actually being containerized. Without
+the second gate, a systemd deployment would rename any syslog arriving from the LAN
+router — routers do send syslog, and their address is their gateway. A remote host's
+address is never rewritten. `DAD_SYSLOG_SELF_HOST=none` disables the rewrite.
+
+The Windows path was checked rather than assumed: it emits
+`<host> <ISO-8601> <provider> …` with no pid slot, so it takes the positional
+fallback and still records `win10.windomain.local` /
+`microsoft-windows-security-auditing`. See [[Windows Events]].
+
 ## Still true
 
 - Word-position tracking was dropped in 2016 and is still not back: search is a
