@@ -604,6 +604,14 @@ The Windows path was checked rather than assumed: it emits
 fallback and still records `win10.windomain.local` /
 `microsoft-windows-security-auditing`. See [[Windows Events]].
 
+**Events already stored are not relabelled.** Identity is decided as a line is
+read, so the pre-existing IP-addressed System keeps its history. After upgrading,
+expect one stale System holding everything ingested up to the restart and
+per-container Systems from that point on. Observed directly: the old row stopped
+receiving events at the minute the fixed stack came up, and sorting Systems by
+`max(events.generated)` puts it last despite holding the largest count — which is
+how to tell history from a live collapse.
+
 ## Still true
 
 - Word-position tracking was dropped in 2016 and is still not back: search is a
