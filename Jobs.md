@@ -112,6 +112,13 @@ issue an `UPDATE` per poll per viewer. The tuned value therefore only reaches th
 `Preference` row through the `tune_dashboard_feed` job. Without that job the feed
 still works; it just never adapts to noisy [[Exclusions]].
 
+That last sentence is only true because the read has a fallback. No migration
+creates the `user_id = 0` `Preference` row, and the read used to assume it existed,
+so on a fresh install `tune_dashboard_feed` raised hourly and `GET /events.js`
+returned 500 — which took out the whole dashboard script, leaving the graphs empty
+and the live feed stuck on "Loading...". The read now falls back to 50 events, and
+the write path creates the row.
+
 ## Permissions
 
 The Jobs screens are behind the `Taskmaster` right. See [[Access Control]].

@@ -96,6 +96,12 @@ admin password that has been changed since. It also seeds the four maintenance j
 described on [[Jobs]]: maintain event partitions, prune expired sessions, tune the
 dashboard feed, and poll Windows event logs.
 
+Seeding creates the shared `user_id = 0` **Preference** row as well. No migration
+creates it, so before seeding the Preferences screen lists no row to edit at all.
+The dashboard no longer depends on that row existing — with it absent, the live
+feed falls back to 50 events rather than failing — but seeding it keeps the
+Preferences screen usable out of the box. See [[Interface]].
+
 ## Environment variables
 
 Set **either** `DATABASE_URL` **or** the individual `DAD_DB_*` variables. If
